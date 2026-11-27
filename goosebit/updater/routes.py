@@ -32,6 +32,15 @@ def _tokens_match(expected: str | None, provided: str | None) -> bool:
     return hmac.compare_digest(expected.encode(), provided.encode())
 
 
+async def reject_unknown_device(request: Request, dev_id: str) -> None:
+    # registering devices on their first poll can be disabled; unknown ids are then rejected before any device is
+    # created or an external auth service is contacted
+    if request.scope["config"].device_auth.allow_unknown_devices:
+        return
+    if await get_device_or_none(dev_id) is None:
+        raise HTTPException(401, "Unknown device, devices have to be created via the API first.")
+
+
 async def validate_device_token(request: Request, dev_id: str) -> None:
     if not request.scope["config"].device_auth.enable:
         return
@@ -53,6 +62,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
 
     # lax mode should register devices and check their token if they have one, but not register their tokens
     elif request.scope["config"].device_auth.mode == DeviceAuthMode.LAX:
+        await reject_unknown_device(request, dev_id)
         device = await DeviceManager.get_device(dev_id)
         # should not be possible
         assert device is not None
@@ -75,6 +85,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
     elif request.scope["config"].device_auth.mode == DeviceAuthMode.EXTERNAL:
         if device_token is None:
             raise HTTPException(401, "Device authentication token is required in external mode.")
+        await reject_unknown_device(request, dev_id)
 
         try:
             async with httpx.AsyncClient() as client:

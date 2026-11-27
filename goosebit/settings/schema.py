@@ -33,6 +33,9 @@ class DeviceAuthSettings(BaseModel):
     external_url: str | None = None
     external_mode: ExternalAuthMode = ExternalAuthMode.JSON
     external_json_key: str = "token"
+    # Create devices on their first poll (lax and external mode). If disabled, devices have to be created via the
+    # API first; polls with unknown device ids are rejected. Setup mode always registers devices.
+    allow_unknown_devices: bool = True
 
     @model_validator(mode="after")
     def validate_external_mode_config(self) -> "DeviceAuthSettings":
