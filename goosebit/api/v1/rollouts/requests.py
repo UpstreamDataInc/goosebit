@@ -5,6 +5,7 @@ class RolloutsPutRequest(BaseModel):
     name: str
     feed: str
     software_id: int
+    paused: bool = False
 
 
 class RolloutsPatchRequest(BaseModel):
