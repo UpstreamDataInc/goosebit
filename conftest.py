@@ -35,7 +35,11 @@ TORTOISE_CONF = {
 
 @pytest_asyncio.fixture(scope="function", autouse=True)
 async def clear_cache() -> AsyncGenerator[None, None]:
+    from goosebit.device_manager import DeviceManager
+
     await caches.get("default").clear()
+    # the default hardware is cached on the class, but every test gets a fresh database
+    DeviceManager._hardware_default = None
     yield
 
 

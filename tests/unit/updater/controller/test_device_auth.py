@@ -189,3 +189,69 @@ async def test_poll_strict_wrong_token_does_not_update_last_seen(
     )
     assert response.status_code == 401
     assert (await Device.get(id=device.id)).last_seen == last_seen
+
+
+@pytest.mark.asyncio
+async def test_poll_lax_unknown_device_created_by_default(async_client: AsyncClient, monkeypatch: Any) -> None:
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.LAX)
+
+    response = await async_client.get("/DEFAULT/controller/v1/new-device")
+    assert response.status_code == 200
+    assert await Device.get_or_none(id="new-device") is not None
+
+
+@pytest.mark.asyncio
+async def test_poll_lax_unknown_device_rejected(async_client: AsyncClient, monkeypatch: Any) -> None:
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.LAX)
+    monkeypatch.setattr(config.device_auth, "allow_unknown_devices", False)
+
+    response = await async_client.get("/DEFAULT/controller/v1/new-device")
+    assert response.status_code == 401
+    assert await Device.get_or_none(id="new-device") is None
+
+
+@pytest.mark.asyncio
+async def test_poll_lax_known_device_without_auth_allowed(
+    async_client: AsyncClient, test_data: Dict[str, Any], monkeypatch: Any
+) -> None:
+    # existing devices without token keep working in lax mode
+    device = test_data["device_no_authentication"]
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.LAX)
+    monkeypatch.setattr(config.device_auth, "allow_unknown_devices", False)
+
+    response = await async_client.get(f"/DEFAULT/controller/v1/{device.id}")
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_poll_lax_known_device_with_auth_allowed(
+    async_client: AsyncClient, test_data: Dict[str, Any], monkeypatch: Any
+) -> None:
+    device = test_data["device_authentication"]
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.LAX)
+    monkeypatch.setattr(config.device_auth, "allow_unknown_devices", False)
+
+    response = await async_client.get(
+        f"/DEFAULT/controller/v1/{device.id}", headers={"Authorization": f"TargetToken {device.auth_token}"}
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_poll_external_unknown_device_rejected(async_client: AsyncClient, monkeypatch: Any) -> None:
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.EXTERNAL)
+    monkeypatch.setattr(config.device_auth, "external_url", "http://127.0.0.1:9/never-called")
+    monkeypatch.setattr(config.device_auth, "allow_unknown_devices", False)
+
+    response = await async_client.get(
+        "/DEFAULT/controller/v1/new-device", headers={"Authorization": "TargetToken some-token"}
+    )
+    assert response.status_code == 401
+    # rejected before the external service is contacted
+    assert response.json()["detail"].startswith("Unknown device")
+    assert await Device.get_or_none(id="new-device") is None

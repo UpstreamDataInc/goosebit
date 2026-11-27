@@ -59,6 +59,10 @@ poll_time: 00:01:00
 #  If not specified, "token" is used by default (to be used with "external_mode: json")
 #  external_json_key: token
 
+#  Whether devices polling with an unknown id are created automatically (lax and external mode).
+#  If false, devices have to be created via the API (PUT /api/v1/devices) before their first poll.
+#  allow_unknown_devices: true
+
 # Secret key used for parsing user sessions. It is HIGHLY advised to pass this as an environment variable instead.
 # Defaults to a randomized value. If this value is not set, user sessions will not persist when app restarts.
 #secret_key: my_very_top_secret_key123
