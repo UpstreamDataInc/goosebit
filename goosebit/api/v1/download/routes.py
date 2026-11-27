@@ -1,14 +1,19 @@
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response, Security
 from fastapi.requests import Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
+from goosebit.auth import validate_user_permissions
+from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Software
 from goosebit.storage import storage
 
 router = APIRouter(prefix="/download", tags=["download"])
 
 
-@router.get("/{file_id}")
+@router.get(
+    "/{file_id}",
+    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
+)
 async def download_file(_: Request, file_id: int) -> Response:
     software = await Software.get_or_none(id=file_id)
     if software is None:
