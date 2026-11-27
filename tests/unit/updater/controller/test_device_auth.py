@@ -173,3 +173,19 @@ async def test_poll_setup_with_no_auth_no_change(
 
     device_api = await _api_device_get(async_client, device.id)
     assert device_api["auth_token"] == device.auth_token
+
+
+@pytest.mark.asyncio
+async def test_poll_strict_wrong_token_does_not_update_last_seen(
+    async_client: AsyncClient, test_data: Dict[str, Any], monkeypatch: Any
+) -> None:
+    device = test_data["device_authentication"]
+    monkeypatch.setattr(config.device_auth, "enable", True)
+    monkeypatch.setattr(config.device_auth, "mode", DeviceAuthMode.STRICT)
+    last_seen = (await Device.get(id=device.id)).last_seen
+
+    response = await async_client.get(
+        f"/DEFAULT/controller/v1/{device.id}", headers={"Authorization": "TargetToken wrong-token"}
+    )
+    assert response.status_code == 401
+    assert (await Device.get(id=device.id)).last_seen == last_seen

@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Annotated, Iterable
 
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import VerificationError
 from fastapi import Depends, HTTPException
 from fastapi.requests import HTTPConnection, Request
 from fastapi.responses import Response
@@ -71,26 +71,42 @@ def set_session_cookie(request: Request, response: Response, token: str) -> None
     )
 
 
+_dummy_hash: str | None = None
+
+
+def _verify_dummy_password(password: str) -> None:
+    # spend the same time as for an existing user, so response times do not reveal valid usernames
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = PWD_CXT.hash("goosebit-dummy-password")
+    try:
+        PWD_CXT.verify(_dummy_hash, password)
+    except VerificationError:
+        pass
+
+
+def _invalid_credentials() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail="Invalid username or password",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 async def login_user(username: str, password: str) -> str:
     user = await UserManager.get_user(username)
     if user is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        _verify_dummy_password(password)
+        raise _invalid_credentials()
+    try:
+        PWD_CXT.verify(user.hashed_pwd, password)
+    except VerificationError:
+        raise _invalid_credentials()
+    # only reveal the disabled state after the password was verified
     if not user.enabled:
         raise HTTPException(
             status_code=401,
             detail="User has been disabled, please contact your administrator",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    try:
-        PWD_CXT.verify(user.hashed_pwd, password)
-    except VerifyMismatchError:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return create_token(user.username)

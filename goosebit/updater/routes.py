@@ -1,3 +1,4 @@
+import hmac
 import time
 
 import httpx
@@ -22,6 +23,13 @@ async def log_last_connection(request: Request, dev_id: str) -> None:
         await DeviceManager.update_last_connection(device, round(time.time()), host)
     else:
         await DeviceManager.update_last_connection(device, round(time.time()))
+
+
+def _tokens_match(expected: str | None, provided: str | None) -> bool:
+    # constant-time comparison; a device without token only matches a request without token
+    if expected is None or provided is None:
+        return expected is None and provided is None
+    return hmac.compare_digest(expected.encode(), provided.encode())
 
 
 async def validate_device_token(request: Request, dev_id: str) -> None:
@@ -49,7 +57,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
         # should not be possible
         assert device is not None
 
-        if not device.auth_token == device_token:
+        if not _tokens_match(device.auth_token, device_token):
             raise HTTPException(401, "Device authentication token does not match.")
 
     # strict mode should ensure all device are already set up and have a token, then check the token
@@ -60,7 +68,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
         device_obj = await Device.get_or_none(id=dev_id)
         if device_obj is None:
             raise HTTPException(401, "Cannot register a new device in strict mode.")
-        if not device_obj.auth_token == device_token:
+        if not _tokens_match(device_obj.auth_token, device_token):
             raise HTTPException(401, "Device authentication token does not match.")
 
     # external mode should check the token with an external service
@@ -93,7 +101,8 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
 
 
 router = APIRouter(
-    dependencies=[Depends(log_last_connection), Depends(validate_device_token)],
+    # authenticate first, unauthenticated requests must not update the connection info of a device
+    dependencies=[Depends(validate_device_token), Depends(log_last_connection)],
     tags=["ddi"],
 )
 router.include_router(controller.router)  # type: ignore[attr-defined]
