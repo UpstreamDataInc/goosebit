@@ -13,6 +13,7 @@ from goosebit.db.models import Device, Hardware, Software
 from goosebit.device_manager import DeviceManager
 from goosebit.schema.updates import UpdateChunk, UpdateChunkArtifact
 from goosebit.storage import storage
+from goosebit.util.files import FileTooLargeError
 from goosebit.util.remote import (
     RemoteSoftwareDisabledError,
     RemoteUrlError,
@@ -51,6 +52,8 @@ async def create_software_update(uri: str, temp_file: Path | None, update_timeou
             raise HTTPException(403, str(e))
         except RemoteUrlError as e:
             raise HTTPException(422, f"Software URL not allowed: {e}")
+        except FileTooLargeError as e:
+            raise HTTPException(413, str(e))
         except Exception:
             raise HTTPException(422, "Software image header cannot be parsed")
     else:

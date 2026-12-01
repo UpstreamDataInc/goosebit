@@ -240,3 +240,51 @@ async def test_create_software_remote_redirect_not_followed(async_client: Any, h
 
     assert response.status_code == 422
     assert await Software.all().count() == 3
+
+
+@pytest.mark.asyncio
+async def test_create_software_local_too_large(async_client: Any, test_data: Any, monkeypatch: Any) -> None:
+    from goosebit.db.models import Software
+    from goosebit.settings import config
+
+    monkeypatch.setattr(config, "max_software_size", 1000)
+    resolved = await Path(__file__).resolve()
+    with open(resolved.parent / "software-header.swu", "rb") as file:
+        response = await async_client.put("/api/v1/software", files={"file": file})
+
+    assert response.status_code == 413
+    assert await Software.all().count() == 3
+
+
+@pytest.mark.asyncio
+async def test_create_software_remote_too_large(
+    async_client: Any, httpserver: Any, test_data: Any, monkeypatch: Any
+) -> None:
+    from goosebit.db.models import Software
+    from goosebit.settings import config
+
+    monkeypatch.setattr(config, "max_software_size", 1000)
+    response = await _upload_software(async_client, httpserver, "software-header.swu", "/software-header.swu")
+
+    assert response.status_code == 413
+    assert await Software.all().count() == 3
+
+
+@pytest.mark.asyncio
+async def test_create_software_ui_upload_too_large(async_client: Any, test_data: Any, monkeypatch: Any) -> None:
+    from goosebit.db.models import Software
+    from goosebit.settings import config
+
+    monkeypatch.setattr(config, "max_software_size", 1000)
+    resolved = await Path(__file__).resolve()
+    with open(resolved.parent / "software-header.swu", "rb") as file:
+        content = file.read()
+
+    response = await async_client.put(
+        "/ui/bff/software",
+        data={"init": "true", "done": "true", "filename": "software-header.swu"},
+        files={"chunk": ("software-header.swu", content)},
+    )
+
+    assert response.status_code == 413
+    assert await Software.all().count() == 3

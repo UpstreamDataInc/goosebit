@@ -336,6 +336,7 @@ class DeviceManager:
 
         timestamp = datetime.now(UTC).isoformat(timespec="seconds")
         device.last_log += "".join(f"[{timestamp}] {line}\n" for line in log_data.split("\n"))
+        device.last_log = _truncate_log(device.last_log, config.device_log_max_size)
 
         await DeviceManager.save_device(device, update_fields=["progress", "last_log"])
 
@@ -345,6 +346,20 @@ class DeviceManager:
         for dev_id in ids:
             result = await caches.get("default").delete(dev_id)
             assert result == 1, "device has been cached"
+
+
+LOG_TRUNCATED_MARKER = "[... older log output truncated ...]\n"
+
+
+def _truncate_log(log: str, max_size: int | None) -> str:
+    # keep the newest output; devices can send arbitrary amounts of log data
+    if max_size is None or len(log) <= max_size:
+        return log
+    log = log[-max_size:]
+    newline = log.find("\n")
+    if newline != -1:
+        log = log[newline + 1 :]  # do not start with a partial line
+    return LOG_TRUNCATED_MARKER + log
 
 
 async def get_device(dev_id: str) -> Device:

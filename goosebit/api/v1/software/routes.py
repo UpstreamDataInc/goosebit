@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import random
 import string
+from typing import AsyncIterator
 
-from anyio import open_file
 from fastapi import APIRouter, File, Form, HTTPException, Security, UploadFile
 from fastapi.requests import Request
 
@@ -12,14 +12,21 @@ from goosebit.auth import validate_user_permissions
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Rollout, Software
 from goosebit.schema.software import SoftwareSchema
+from goosebit.settings import config
 from goosebit.storage import storage
 from goosebit.updates import check_remote_software_url, create_software_update
+from goosebit.util.files import COPY_CHUNK_SIZE, FileTooLargeError, write_limited
 from goosebit.util.path import validate_filename
 
 from .requests import SoftwareDeleteRequest
 from .responses import SoftwareResponse
 
 router = APIRouter(prefix="/software", tags=["software"])
+
+
+async def _upload_chunks(file: UploadFile) -> AsyncIterator[bytes]:
+    while chunk := await file.read(COPY_CHUNK_SIZE):
+        yield chunk
 
 
 @router.get(
@@ -90,9 +97,11 @@ async def put_update(
         tmp_file_path = temp_dir.joinpath("".join(random.choices(string.ascii_lowercase, k=12)) + ".tmp")
         file_absolute_path = await file_path.absolute()
         try:
-            async with await open_file(tmp_file_path, "w+b") as f:
-                await f.write(await file.read())
+            # copy in chunks instead of reading the whole upload into memory
+            await write_limited(_upload_chunks(file), tmp_file_path, config.max_software_size)
             software = await create_software_update(file_absolute_path.as_uri(), tmp_file_path, update_timeout)
+        except FileTooLargeError as e:
+            raise HTTPException(413, str(e))
         finally:
             await tmp_file_path.unlink(missing_ok=True)
     else:

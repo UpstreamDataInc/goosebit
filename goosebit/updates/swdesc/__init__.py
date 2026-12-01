@@ -9,7 +9,9 @@ from typing import Any
 from anyio import Path, open_file
 
 from goosebit.db.models import SoftwareImageFormat
+from goosebit.settings import config
 from goosebit.storage import storage
+from goosebit.util.files import limit_chunks
 from goosebit.util.remote import resolve_remote_url, stream_remote
 
 from . import rauc, swu
@@ -21,7 +23,8 @@ async def parse_remote(url: str) -> dict[str, Any]:
     target = await resolve_remote_url(url)
     async with stream_remote(target) as response:
         response.raise_for_status()
-        chunks = response.aiter_bytes(chunk_size=2**18)
+        # the RAUC path buffers the bundle in memory, the limit applies to both paths
+        chunks = limit_chunks(response.aiter_bytes(chunk_size=2**18), config.max_software_size)
         first = await anext(chunks, b"")
         if first.startswith(rauc.MAGIC):
             # Feed the same seekable buffer to SquashFS; do not copy it with getvalue().
