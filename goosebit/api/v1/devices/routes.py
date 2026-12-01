@@ -7,11 +7,11 @@ from fastapi import APIRouter, Security
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
-from goosebit.auth import validate_user_permissions
+from goosebit.auth import can_read_device_tokens, validate_user_permissions
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Device, Software, UpdateModeEnum
 from goosebit.device_manager import DeviceManager, get_device
-from goosebit.schema.devices import DeviceSchema
+from goosebit.schema.devices import DeviceSchema, hide_auth_tokens
 from goosebit.schema.software import SoftwareSchema
 
 from . import device
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/devices", tags=["devices"])
     "",
     dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
 )
-async def devices_get(_: Request) -> DevicesResponse:
+async def devices_get(request: Request) -> DevicesResponse:
     devices = await Device.all().prefetch_related("hardware", "assigned_software", "assigned_software__compatibility")
     response = DevicesResponse(devices=devices)
 
@@ -38,6 +38,7 @@ async def devices_get(_: Request) -> DevicesResponse:
         return d
 
     response.devices = await asyncio.gather(*[set_assigned_sw(d) for d in response.devices])
+    hide_auth_tokens(response.devices, can_read_device_tokens(request.user))
     return response
 
 
