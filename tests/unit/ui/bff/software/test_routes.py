@@ -1,6 +1,9 @@
+import os
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import anyio
 import pytest
 from httpx import AsyncClient
 
@@ -118,3 +121,92 @@ async def test_list_software_known_column_filter(async_client: AsyncClient, test
     assert result["recordsTotal"] == 3
     assert result["recordsFiltered"] == 1
     assert [row["id"] for row in result["data"]] == [test_data["software_beta"].id]
+
+
+async def _read_test_file(name: str) -> bytes:
+    resolved = await anyio.Path(__file__).resolve()
+    path = resolved.parents[3] / "api" / "v1" / "software" / name
+    return await path.read_bytes()
+
+
+async def _put_chunk(
+    async_client: AsyncClient, content: bytes, init: bool, done: bool, upload_id: str | None = None
+) -> Any:
+    data = {"init": str(init).lower(), "done": str(done).lower(), "filename": "image.swu"}
+    if upload_id is not None:
+        data["upload_id"] = upload_id
+    return await async_client.put("/ui/bff/software", data=data, files={"chunk": ("blob", content)})
+
+
+@pytest.mark.asyncio
+async def test_upload_in_chunks(async_client: AsyncClient, test_data: dict[str, Any]) -> None:
+    content = await _read_test_file("software-header.swu")
+    half = len(content) // 2
+
+    response = await _put_chunk(async_client, content[:half], init=True, done=False)
+    assert response.status_code == 200
+    upload_id = response.json()["upload_id"]
+
+    response = await _put_chunk(async_client, content[half:], init=False, done=True, upload_id=upload_id)
+    assert response.status_code == 200
+    assert await Software.all().count() == 4
+
+    # temporary file is removed after the upload
+    response = await _put_chunk(async_client, b"", init=False, done=True, upload_id=upload_id)
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_concurrent_uploads_with_same_filename(async_client: AsyncClient, test_data: dict[str, Any]) -> None:
+    first = await _read_test_file("software-header.swu")
+    second = await _read_test_file("software-header-2.swu")
+    first_half = len(first) // 2
+    second_half = len(second) // 2
+
+    # interleave the chunks of two uploads that use the same file name
+    response = await _put_chunk(async_client, first[:first_half], init=True, done=False)
+    first_id = response.json()["upload_id"]
+    response = await _put_chunk(async_client, second[:second_half], init=True, done=False)
+    second_id = response.json()["upload_id"]
+    assert first_id != second_id
+
+    response = await _put_chunk(async_client, first[first_half:], init=False, done=True, upload_id=first_id)
+    assert response.status_code == 200
+    response = await _put_chunk(async_client, second[second_half:], init=False, done=True, upload_id=second_id)
+    assert response.status_code == 200
+
+    assert await Software.all().count() == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("upload_id", "status"),
+    [(None, 400), ("../../etc/passwd", 400), ("ABC", 400), ("0123456789abcdef0123456789abcdef", 404)],
+)
+async def test_upload_chunk_requires_valid_upload_id(
+    async_client: AsyncClient, test_data: dict[str, Any], upload_id: str | None, status: int
+) -> None:
+    response = await _put_chunk(async_client, b"data", init=False, done=False, upload_id=upload_id)
+    assert response.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_upload_removes_stale_temporary_files(async_client: AsyncClient, test_data: dict[str, Any]) -> None:
+    from goosebit.storage import storage
+    from goosebit.ui.bff.software.routes import UPLOAD_MAX_IDLE
+
+    temp_dir = anyio.Path(await storage.get_temp_dir())
+    stale = temp_dir / "upload-0123456789abcdef0123456789abcdef.tmp"
+    active = temp_dir / "upload-fedcba9876543210fedcba9876543210.tmp"
+    await stale.write_bytes(b"stale")
+    await active.write_bytes(b"active")
+    old = time.time() - UPLOAD_MAX_IDLE - 10
+    os.utime(stale, (old, old))
+
+    response = await _put_chunk(async_client, b"data", init=True, done=False)
+    assert response.status_code == 200
+
+    assert not await stale.exists()
+    assert await active.exists()
+    await active.unlink()
+    await (temp_dir / f"upload-{response.json()['upload_id']}.tmp").unlink()

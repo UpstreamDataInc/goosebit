@@ -10,6 +10,10 @@ from ..common.columns import SoftwareColumns, orderable_names, searchable_names
 from ..common.requests import DataTableOrderDirection, DataTableRequest
 
 
+class SoftwareUploadResponse(BaseModel):
+    upload_id: str
+
+
 class BFFSoftwareResponse(BaseModel):
     data: list[SoftwareSchema]
     draw: int
