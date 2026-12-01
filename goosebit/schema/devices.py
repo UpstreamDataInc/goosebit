@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 from enum import Enum, IntEnum, StrEnum
-from typing import Annotated
+from typing import Annotated, Iterable
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, computed_field
 
@@ -64,3 +64,11 @@ class DeviceSchema(BaseModel):
     def poll_seconds(self) -> int:
         time_obj = datetime.strptime(config.poll_time, "%H:%M:%S")
         return time_obj.hour * 3600 + time_obj.minute * 60 + time_obj.second
+
+
+def hide_auth_tokens(devices: Iterable[DeviceSchema], visible: bool) -> None:
+    # device tokens are credentials and only returned to users with the device token permission
+    if visible:
+        return
+    for device in devices:
+        device.auth_token = None

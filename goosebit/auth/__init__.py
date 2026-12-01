@@ -12,6 +12,7 @@ from fastapi.security import OAuth2PasswordBearer, SecurityScopes
 from joserfc import jwt
 from joserfc.errors import JoseError
 
+from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import User
 from goosebit.settings import PWD_CXT, config  # type: ignore[attr-defined]
 from goosebit.users import UserManager
@@ -125,6 +126,10 @@ async def get_current_user(
 async def get_user_from_request(request: Request) -> User | None:
     token = await session_auth(request) or await oauth2_auth(request)
     return await get_user_from_token(token)
+
+
+def can_read_device_tokens(user: User | None) -> bool:
+    return user is not None and check_permissions([GOOSEBIT_PERMISSIONS["device"]["token"]()], user.permissions)
 
 
 async def redirect_if_unauthenticated(

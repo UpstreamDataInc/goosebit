@@ -50,7 +50,13 @@ DELETE_PERMISSION = Permission(name="delete", description="Delete access")
 DEVICE_PERMISSIONS = Permission(
     name="device",
     description="Access to devices",
-    sub_permissions=[READ_PERMISSION.model_copy(), WRITE_PERMISSION.model_copy(), DELETE_PERMISSION.model_copy()],
+    sub_permissions=[
+        READ_PERMISSION.model_copy(),
+        WRITE_PERMISSION.model_copy(),
+        DELETE_PERMISSION.model_copy(),
+        # device authentication tokens are only returned to users holding this permission
+        Permission(name="token", description="Read device authentication tokens"),
+    ],
 )
 SOFTWARE_PERMISSIONS = Permission(
     name="software",

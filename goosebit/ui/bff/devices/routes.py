@@ -9,11 +9,11 @@ from tortoise.expressions import Q
 
 from goosebit.api.responses import StatusResponse
 from goosebit.api.v1.devices import routes
-from goosebit.auth import validate_user_permissions
+from goosebit.auth import can_read_device_tokens, validate_user_permissions
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Device, Software, UpdateModeEnum
 from goosebit.device_manager import DeviceManager, get_device
-from goosebit.schema.devices import DeviceSchema
+from goosebit.schema.devices import DeviceSchema, hide_auth_tokens
 from goosebit.schema.software import SoftwareSchema
 from goosebit.ui.bff.common.requests import DataTableRequest
 from goosebit.ui.bff.common.util import parse_datatables_query
@@ -32,8 +32,10 @@ router.include_router(device.router)  # type: ignore[attr-defined]
     "",
     dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
 )
-async def devices_get(dt_query: Annotated[DataTableRequest, Depends(parse_datatables_query)]) -> BFFDeviceResponse:
-    return await devices_post(dt_query)
+async def devices_get(
+    request: Request, dt_query: Annotated[DataTableRequest, Depends(parse_datatables_query)]
+) -> BFFDeviceResponse:
+    return await devices_post(request, dt_query)
 
 
 @router.api_route(
@@ -45,7 +47,7 @@ async def devices_get(dt_query: Annotated[DataTableRequest, Depends(parse_datata
     "",
     dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
 )
-async def devices_post(dt_query: DataTableRequest) -> BFFDeviceResponse:
+async def devices_post(request: Request, dt_query: DataTableRequest) -> BFFDeviceResponse:
     def search_filter(search_value: str) -> Q:
         return (
             Q(id__icontains=search_value)
@@ -72,6 +74,7 @@ async def devices_post(dt_query: DataTableRequest) -> BFFDeviceResponse:
 
     updated_devices: list[DeviceSchema] = await asyncio.gather(*[set_assigned_sw(d) for d in response.data])
     response.data = updated_devices
+    hide_auth_tokens(response.data, can_read_device_tokens(request.user))
     return response
 
 
