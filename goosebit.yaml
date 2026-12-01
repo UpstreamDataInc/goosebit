@@ -67,6 +67,12 @@ poll_time: 00:01:00
 # Defaults to a randomized value. If this value is not set, user sessions will not persist when app restarts.
 #secret_key: my_very_top_secret_key123
 
+# Maximum length of the stored log per device in characters (default 1 MiB); older output is dropped.
+#device_log_max_size: 1048576
+
+# Maximum size of uploaded or remotely fetched software files in bytes (default: unlimited).
+#max_software_size: 536870912
+
 # Creating software from http(s) URLs. The server downloads the file to read its header.
 #remote_software:
 #  # Set to false if software is only uploaded as files.

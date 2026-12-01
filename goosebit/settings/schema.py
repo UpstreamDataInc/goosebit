@@ -97,6 +97,11 @@ class GooseBitSettings(BaseSettings):
 
     default_update_timeout: int = 600
 
+    # Maximum length of the stored log per device in characters, older output is dropped. None: unlimited
+    device_log_max_size: int | None = Field(default=1024 * 1024, gt=0)
+    # Maximum size of uploaded or remotely fetched software files in bytes. None: unlimited
+    max_software_size: int | None = Field(default=None, gt=0)
+
     remote_software: RemoteSoftwareSettings = RemoteSoftwareSettings()
 
     device_auth: DeviceAuthSettings = DeviceAuthSettings()

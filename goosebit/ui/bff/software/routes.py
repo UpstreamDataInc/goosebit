@@ -14,10 +14,12 @@ from goosebit.api.v1.software import routes
 from goosebit.auth import validate_user_permissions
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Hardware, Rollout, Software
+from goosebit.settings import config
 from goosebit.storage import storage
 from goosebit.ui.bff.common.requests import DataTableRequest
 from goosebit.ui.bff.common.util import parse_datatables_query
 from goosebit.updates import check_remote_software_url, create_software_update
+from goosebit.util.files import COPY_CHUNK_SIZE
 from goosebit.util.path import validate_filename
 
 from ..common.columns import SoftwareColumns
@@ -136,7 +138,13 @@ async def put_update(
                 raise HTTPException(404, "Upload not found or expired")
 
         async with await open_file(temp_file, "ab") as f:
-            await f.write(await chunk.read())
+            while data := await chunk.read(COPY_CHUNK_SIZE):
+                await f.write(data)
+
+        max_size = config.max_software_size
+        if max_size is not None and (await temp_file.stat()).st_size > max_size:
+            await temp_file.unlink(missing_ok=True)
+            raise HTTPException(413, f"File exceeds the maximum size of {max_size} bytes")
 
         if done:
             try:
