@@ -54,7 +54,8 @@ USER goosebit
 
 # We currently do not fully support multiple workers. For more information, see:
 # https://github.com/UpstreamDataInc/goosebit/issues/125
-ENV GUNICORN_CMD_ARGS="--workers 1 --enable-stdio-inheritance"
+# no control socket: unused, and $HOME is not writable with a read-only root filesystem
+ENV GUNICORN_CMD_ARGS="--workers 1 --enable-stdio-inheritance --no-control-socket"
 
 SHELL ["/bin/sh", "-c"]
 CMD aerich --config /aerich.toml upgrade && \
