@@ -13,7 +13,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor as Instrum
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from tortoise.exceptions import ValidationError
 
-from goosebit import api, db, plugins, ui, updater
+from goosebit import api, db, health, plugins, ui, updater
 from goosebit.auth import (
     SESSION_COOKIE,
     get_user_from_request,
@@ -72,6 +72,7 @@ elif isinstance(config.tenant, str):
     app.include_router(updater.router, prefix=f"/{config.tenant}")  # type: ignore[attr-defined]
 app.include_router(ui.router)  # type: ignore[attr-defined]
 app.include_router(api.router)  # type: ignore[attr-defined]
+app.include_router(health.router)
 app.mount("/static", static, name="static")
 Instrumentor.instrument_app(app)
 
