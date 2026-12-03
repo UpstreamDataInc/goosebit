@@ -1,7 +1,7 @@
 import configparser
 import logging
 import re
-from typing import Any
+from typing import Any, BinaryIO
 
 import semver
 from anyio import Path, open_file
@@ -17,20 +17,28 @@ logger = logging.getLogger(__name__)
 
 
 async def parse_file(file: Path) -> dict[str, Any]:
-    async with await open_file(file, "r+b") as f:
-        image_data = await f.read()
+    # Read only the SquashFS metadata and manifest, not the complete bundle.
+    # Closing is essential: PySquashfsImage's method cache retains image instances.
+    with SquashFsImage.from_file(str(file)) as image:
+        swdesc_attrs = _parse_manifest(image)
 
-        image = SquashFsImage.from_bytes(image_data)
-        manifest = image.select("manifest.raucm")
-        manifest_str = manifest.read_bytes().decode("utf-8")
-        config = configparser.ConfigParser()
-        config.read_string(manifest_str)
-        swdesc_attrs = parse_descriptor(config)
-
-        stat = await file.stat()
-        swdesc_attrs["size"] = stat.st_size
+    stat = await file.stat()
+    swdesc_attrs["size"] = stat.st_size
+    async with await open_file(file, "rb") as f:
         swdesc_attrs["hash"] = await sha1_hash_file(f)
     return swdesc_attrs
+
+
+def parse_stream(stream: BinaryIO) -> dict[str, Any]:
+    # The caller owns and closes the buffer, including if image initialization fails.
+    with SquashFsImage(stream, closefd=False) as image:
+        return _parse_manifest(image)
+
+
+def _parse_manifest(image: SquashFsImage) -> dict[str, Any]:
+    manifest = configparser.ConfigParser()
+    manifest.read_string(image.select("manifest.raucm").read_bytes().decode("utf-8"))
+    return parse_descriptor(manifest)
 
 
 def parse_descriptor(manifest: configparser.ConfigParser) -> dict[str, Any]:
