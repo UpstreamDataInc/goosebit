@@ -46,6 +46,8 @@ class DeviceAuthSettings(BaseModel):
 
 class PrometheusSettings(BaseModel):
     enable: bool = False
+    # Also serve the metrics without authentication on this port, for a scraper on a private network.
+    port: int | None = None
 
 
 class MetricsSettings(BaseModel):
