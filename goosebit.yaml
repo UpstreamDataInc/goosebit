@@ -104,6 +104,9 @@ poll_time: 00:01:00
 metrics:
   prometheus:
     enable: false
+    # Also serve the metrics at /metrics on a separate port, without authentication.
+    # Keep that port off public networks.
+    # port: 9464
 logging:
   version: 1
   formatters:

@@ -11,10 +11,12 @@ from fastapi.requests import Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor as Instrumentor
+from prometheus_client import start_http_server
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from tortoise.exceptions import ValidationError
 
 from goosebit import api, db, health, plugins, ui, updater
+from goosebit.api.telemetry.metrics import devices_count, users_count
 from goosebit.auth import (
     SESSION_COOKIE,
     get_user_from_request,
@@ -24,6 +26,7 @@ from goosebit.auth import (
     redirect_if_users_exist,
     set_session_cookie,
 )
+from goosebit.db.models import Device, User
 from goosebit.device_manager import DeviceManager
 from goosebit.settings import PWD_CXT, config  # type: ignore[attr-defined]
 from goosebit.ui.nav import nav
@@ -53,6 +56,11 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
     if db_ready:
         timeout_task = asyncio.create_task(timeout_loop())
+        # Otherwise the gauges stay unset until a device or user is created or deleted.
+        devices_count.set(await Device.all().count())
+        users_count.set(await User.all().count())
+        if config.metrics.prometheus.enable and config.metrics.prometheus.port:
+            start_http_server(config.metrics.prometheus.port)
         yield
         timeout_task.cancel()
     await db.close()
