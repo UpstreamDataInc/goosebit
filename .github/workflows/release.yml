@@ -1,20 +1,75 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without leading v (for example: 0.5.1)"
+        required: true
+        type: string
   pull_request:
-  push:
-    tags:
-      - "v*.*.*"
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "docsrc/**"
 
 jobs:
+  prepare-release:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'UpstreamDataInc/goosebit'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@0080882f6c36860b6ba35c610c98ce87d4e2f26f # v2.10.2
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Bump version, commit, and tag
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF_TYPE" != branch ]]; then
+            echo "Run this workflow on a branch." >&2
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Enter a version in X.Y.Z format without a leading v or leading zeroes." >&2
+            exit 1
+          fi
+
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag $tag already exists." >&2
+            exit 1
+          fi
+
+          sed -i '/^\[project\]$/,/^\[/{s/^version = ".*"$/version = "'"$VERSION"'"/;}' pyproject.toml
+          if git diff --quiet -- pyproject.toml; then
+            echo "No version change to commit in pyproject.toml." >&2
+            exit 1
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add pyproject.toml
+          git commit -m "chore(release): prepare for $VERSION"
+          git tag "$tag"
+          git push --atomic origin "HEAD:$GITHUB_REF" "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   pypi:
+    needs: prepare-release
     # Publishing only makes sense in the upstream repository, never in forks.
     # The docker and github jobs depend on this job and are skipped as well.
-    if: github.repository == 'UpstreamDataInc/goosebit'
+    if: >-
+      ${{ !cancelled() && github.repository == 'UpstreamDataInc/goosebit' &&
+      (github.event_name == 'pull_request' || needs.prepare-release.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
@@ -23,6 +78,8 @@ jobs:
           egress-policy: audit
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.prepare-release.outputs.tag && format('refs/tags/{0}', needs.prepare-release.outputs.tag) || '' }}
 
       - name: Build goosebit package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
         uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
@@ -45,8 +102,11 @@ jobs:
           package_directory: plugins/goosebit_forwarded_header
 
   docker:
-    needs: pypi
+    needs: [prepare-release, pypi]
+    if: ${{ !cancelled() && needs.pypi.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
     permissions:
       packages: write
       contents: read
@@ -59,20 +119,16 @@ jobs:
           egress-policy: audit
 
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
+          ref: ${{ needs.prepare-release.outputs.tag && format('refs/tags/{0}', needs.prepare-release.outputs.tag) || '' }}
 
       - name: Set GOOSEBIT_VERSION env var
         if: github.event_name != 'pull_request'
         run: |
-          if [ $GITHUB_REF_TYPE = tag ]; then
-            tag=$GITHUB_REF_NAME
-          else
-            echo "This job is only supposed to be run for Git tags"
-            exit 1
-          fi
-          echo "GOOSEBIT_VERSION=${tag#v}" >> $GITHUB_ENV
+          echo "GOOSEBIT_VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
       - name: Wait for PyPI package to become available
         if: github.event_name != 'pull_request'
@@ -98,6 +154,11 @@ jobs:
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f # v5.8.0
         with:
           images: upstreamdata/goosebit
+          flavor: latest=${{ github.event_name != 'pull_request' }}
+          tags: |
+            type=ref,event=pr
+            type=raw,value=${{ env.RELEASE_TAG }},enable=${{ github.event_name != 'pull_request' }}
+          labels: org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
 
       - name: Build Docker image ${{ github.event_name != 'pull_request' && 'and push to registry' || '' }}
         id: push
@@ -113,9 +174,11 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
   github:
-    if: github.event_name != 'pull_request'
-    needs: docker
+    if: github.event_name == 'workflow_dispatch'
+    needs: [prepare-release, docker]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@0080882f6c36860b6ba35c610c98ce87d4e2f26f # v2.10.2
@@ -123,8 +186,11 @@ jobs:
           egress-policy: audit
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ needs.prepare-release.outputs.tag }}
 
       - name: Publish GH release
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
         with:
           generate_release_notes: true
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
