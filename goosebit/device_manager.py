@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Awaitable, Callable, Optional
@@ -20,6 +21,7 @@ from goosebit.db.models import (
     UpdateStateEnum,
 )
 from goosebit.schema.updates import UpdateChunk
+from goosebit.settings import config
 
 caches.set_config(
     {
@@ -201,10 +203,56 @@ class DeviceManager:
         return True
 
     @staticmethod
-    async def deployment_action_start(device: Device) -> None:
+    async def timeout_stale_updates() -> None:
+        """Move RUNNING devices to TIMEOUT once they had no contact for their software's update_timeout."""
+        now = round(time.time())
+        min_timeout = min([config.default_update_timeout, *[s.update_timeout for s in await Software.all()]])
+
+        stale = await Device.filter(
+            last_state=UpdateStateEnum.RUNNING, last_seen__lt=now - min_timeout
+        ).prefetch_related("running_software")
+        for device in stale:
+            software = device.running_software
+            timeout = software.update_timeout if software else config.default_update_timeout
+            if device.last_seen >= now - timeout:
+                continue
+
+            # only time out if the device did not report in the meantime
+            rowcount = await Device.filter(
+                id=device.id, last_state=UpdateStateEnum.RUNNING, last_seen=device.last_seen
+            ).update(last_state=UpdateStateEnum.TIMEOUT)
+            if rowcount != 1:
+                continue
+
+            device.last_state = UpdateStateEnum.TIMEOUT
+            # also refreshes the cached copy with the new state
+            await DeviceManager.update_log(device, f"Update timed out after {timeout} seconds without contact")
+
+            # the rollout of the running update, even if it got paused or superseded in the meantime
+            rollout = None
+            if software and device.update_mode == UpdateModeEnum.ROLLOUT:
+                rollout = await Rollout.filter(feed=device.feed, software=software).order_by("-created_at").first()
+            if rollout:
+                rollout.failure_count += 1
+                if rollout.max_timeouts is not None:
+                    # devices last seen before the rollout existed timed out on an earlier rollout
+                    timed_out = await Device.filter(
+                        update_mode=UpdateModeEnum.ROLLOUT,
+                        feed=rollout.feed,
+                        running_software_id=rollout.software_id,
+                        last_state=UpdateStateEnum.TIMEOUT,
+                        last_seen__gt=rollout.created_at.timestamp(),
+                    ).count()
+                    if timed_out > rollout.max_timeouts:
+                        rollout.paused = True
+                await rollout.save()
+
+    @staticmethod
+    async def deployment_action_start(device: Device, software: Software | None) -> None:
         device.last_log = ""
         device.progress = 0
-        await DeviceManager.save_device(device, update_fields=["last_log", "progress"])
+        device.running_software = software
+        await DeviceManager.save_device(device, update_fields=["last_log", "progress", "running_software_id"])
 
     @staticmethod
     async def deployment_action_success(device: Device) -> None:
