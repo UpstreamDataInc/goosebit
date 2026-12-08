@@ -4,7 +4,11 @@ from pydantic import BaseModel, Field
 from tortoise.queryset import QuerySet
 
 from goosebit.schema.users import UserSchema
-from goosebit.ui.bff.common.columns import SettingsUsersColumns, orderable_names, searchable_names
+from goosebit.ui.bff.common.columns import (
+    SettingsUsersColumns,
+    orderable_names,
+    searchable_names,
+)
 from goosebit.ui.bff.common.requests import DataTableRequest
 
 
