@@ -4,19 +4,20 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version already merged into the default branch, without leading v (for example: 0.5.1)"
+        description: "Version to release, without leading v (for example: 0.5.1)"
         required: true
         type: string
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
 jobs:
-  prepare-release:
+  open-release-pr:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'UpstreamDataInc/goosebit'
     runs-on: ubuntu-latest
+    concurrency: release-pr-${{ inputs.version }}
     permissions:
       contents: write
-    outputs:
-      tag: ${{ steps.release.outputs.tag }}
+      pull-requests: write
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@0080882f6c36860b6ba35c610c98ce87d4e2f26f # v2.10.2
@@ -27,10 +28,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify version and tag the release commit
-        id: release
+      - name: Open version bump pull request
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -44,6 +45,73 @@ jobs:
             exit 1
           fi
 
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag $tag already exists." >&2
+            exit 1
+          fi
+
+          branch="release/$tag"
+          pr_url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$branch" -f "base=$DEFAULT_BRANCH" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .html_url')
+          if [[ -z "$pr_url" ]]; then
+            sed -i '/^\[project\]$/,/^\[/{s/^version = ".*"$/version = "'"$VERSION"'"/;}' pyproject.toml
+            if git diff --quiet -- pyproject.toml; then
+              echo "No version change to commit in pyproject.toml." >&2
+              exit 1
+            fi
+
+            if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+              if ! git diff --quiet "refs/remotes/origin/$branch"; then
+                echo "The existing $branch branch differs from the intended version bump." >&2
+                exit 1
+              fi
+            else
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git add pyproject.toml
+              git commit -m "chore(release): prepare for $VERSION"
+              git push origin "HEAD:refs/heads/$branch"
+            fi
+
+            pr_url=$(gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
+              --title "chore(release): prepare for $VERSION" \
+              --body "Publish $tag after this version bump is merged.")
+          fi
+          echo "Release pull request: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+
+  prepare-release:
+    if: >-
+      github.repository == 'UpstreamDataInc/goosebit' && github.event_name == 'pull_request' &&
+      github.event.action == 'closed' && github.event.pull_request.merged &&
+      github.event.pull_request.user.login == 'github-actions[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@0080882f6c36860b6ba35c610c98ce87d4e2f26f # v2.10.2
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Verify version and tag the release commit
+        id: release
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+
           project_version=$(python3 - <<'PY'
           import tomllib
 
@@ -51,12 +119,13 @@ jobs:
               print(tomllib.load(project_file)["project"]["version"])
           PY
           )
-          if [[ "$project_version" != "$VERSION" ]]; then
-            echo "pyproject.toml has version $project_version, expected $VERSION. Merge the version bump PR before dispatching." >&2
+          if ! [[ "$project_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+            [[ "$RELEASE_BRANCH" != "release/v$project_version" ]]; then
+            echo "The version in pyproject.toml must match the release branch ($RELEASE_BRANCH)." >&2
             exit 1
           fi
 
-          tag="v$VERSION"
+          tag="v$project_version"
           if git show-ref --verify --quiet "refs/tags/$tag"; then
             echo "Tag $tag already exists." >&2
             exit 1
@@ -71,7 +140,8 @@ jobs:
     # The docker and github jobs depend on this job and are skipped as well.
     if: >-
       ${{ !cancelled() && github.repository == 'UpstreamDataInc/goosebit' &&
-      (github.event_name == 'pull_request' || needs.prepare-release.result == 'success') }}
+      github.event_name == 'pull_request' &&
+      (github.event.action != 'closed' || needs.prepare-release.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
@@ -83,24 +153,24 @@ jobs:
         with:
           ref: ${{ needs.prepare-release.outputs.tag && format('refs/tags/{0}', needs.prepare-release.outputs.tag) || '' }}
 
-      - name: Build goosebit package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
+      - name: Build goosebit package ${{ github.event.action == 'closed' && 'and push to PyPI' || '' }}
         uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
         with:
-          pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
-          poetry_publish_options: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+          pypi_token: ${{ github.event.action != 'closed' && 'none' || secrets.PYPI_API_KEY }}
+          poetry_publish_options: ${{ github.event.action != 'closed' && '--dry-run' || '' }}
 
-      - name: Build goosebit-simple-stats package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
+      - name: Build goosebit-simple-stats package ${{ github.event.action == 'closed' && 'and push to PyPI' || '' }}
         uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
         with:
-          pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
-          poetry_publish_options: --skip-existing ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+          pypi_token: ${{ github.event.action != 'closed' && 'none' || secrets.PYPI_API_KEY }}
+          poetry_publish_options: --skip-existing ${{ github.event.action != 'closed' && '--dry-run' || '' }}
           package_directory: plugins/goosebit_simple_stats
 
-      - name: Build goosebit-forwarded-header package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
+      - name: Build goosebit-forwarded-header package ${{ github.event.action == 'closed' && 'and push to PyPI' || '' }}
         uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
         with:
-          pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
-          poetry_publish_options: --skip-existing ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+          pypi_token: ${{ github.event.action != 'closed' && 'none' || secrets.PYPI_API_KEY }}
+          poetry_publish_options: --skip-existing ${{ github.event.action != 'closed' && '--dry-run' || '' }}
           package_directory: plugins/goosebit_forwarded_header
 
   docker:
@@ -128,12 +198,12 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.tag && format('refs/tags/{0}', needs.prepare-release.outputs.tag) || '' }}
 
       - name: Set GOOSEBIT_VERSION env var
-        if: github.event_name != 'pull_request'
+        if: github.event.action == 'closed'
         run: |
           echo "GOOSEBIT_VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
       - name: Wait for PyPI package to become available
-        if: github.event_name != 'pull_request'
+        if: github.event.action == 'closed'
         run: |
           while [ "$(curl -Ss https://pypi.org/pypi/goosebit/json |
             jq ".releases | has(\"$GOOSEBIT_VERSION\")")" != "true" ]
@@ -145,7 +215,7 @@ jobs:
         uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
       - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
+        if: github.event.action == 'closed'
         uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -156,27 +226,27 @@ jobs:
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f # v5.8.0
         with:
           images: upstreamdata/goosebit
-          flavor: latest=${{ github.event_name != 'pull_request' }}
+          flavor: latest=${{ github.event.action == 'closed' }}
           tags: |
-            type=ref,event=pr
-            type=raw,value=${{ env.RELEASE_TAG }},enable=${{ github.event_name != 'pull_request' }}
+            type=ref,event=pr,enable=${{ github.event.action != 'closed' }}
+            type=raw,value=${{ env.RELEASE_TAG }},enable=${{ github.event.action == 'closed' }}
           labels: org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
 
-      - name: Build Docker image ${{ github.event_name != 'pull_request' && 'and push to registry' || '' }}
+      - name: Build Docker image ${{ github.event.action == 'closed' && 'and push to registry' || '' }}
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ${{ github.event_name == 'pull_request' && '.' || 'docker' }}
-          file: ${{ github.event_name == 'pull_request' && 'docker/dev.dockerfile' || 'docker/Dockerfile' }}
+          context: ${{ github.event.action != 'closed' && '.' || 'docker' }}
+          file: ${{ github.event.action != 'closed' && 'docker/dev.dockerfile' || 'docker/Dockerfile' }}
           build-args: GOOSEBIT_VERSION=${{ env.GOOSEBIT_VERSION }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event.action == 'closed' }}
           provenance: mode=max
           sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
   github:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event.action == 'closed'
     needs: [prepare-release, docker]
     runs-on: ubuntu-latest
     permissions:
