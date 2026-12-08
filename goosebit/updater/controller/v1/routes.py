@@ -155,7 +155,8 @@ async def deployment_feedback(
 ) -> dict[str, str]:
     if data.status.execution == FeedbackStatusExecutionState.PROCEEDING:
         if device and device.last_state != UpdateStateEnum.RUNNING:
-            await DeviceManager.deployment_action_start(device)
+            software = await Software.get_or_none(id=action_id)
+            await DeviceManager.deployment_action_start(device, software)
             await DeviceManager.update_device_state(device, UpdateStateEnum.RUNNING)
 
         logger.debug(f"Installation in progress, device={device.id}")
