@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Security
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
-from goosebit.auth import can_grant_permissions, validate_current_user, validate_user_permissions
+from goosebit.auth import (
+    can_grant_permissions,
+    validate_current_user,
+    validate_user_permissions,
+)
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS, is_known_permission
 from goosebit.db.models import User
 from goosebit.users import UserManager, create_user
