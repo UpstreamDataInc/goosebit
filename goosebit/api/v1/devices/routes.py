@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from http.client import HTTPException
-
-from fastapi import APIRouter, Security
+from fastapi import APIRouter, HTTPException, Security
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
