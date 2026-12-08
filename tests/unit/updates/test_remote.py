@@ -1,5 +1,6 @@
 import hashlib
 import io
+import ipaddress
 from collections.abc import AsyncIterator
 from pathlib import Path as LocalPath
 from types import SimpleNamespace
@@ -11,6 +12,15 @@ from anyio import Path
 
 from goosebit.db.models import SoftwareImageFormat
 from goosebit.updates.swdesc import parse_remote
+from goosebit.util.remote import RemoteTarget
+
+# resolved target of the test URL, so the tests do not depend on DNS
+TARGET = RemoteTarget(
+    url="https://example.com/image.raucb",
+    host="example.com",
+    port=443,
+    addresses=[ipaddress.ip_address("93.184.215.14")],
+)
 
 
 class ImageStream(httpx.AsyncByteStream):
@@ -40,7 +50,8 @@ async def test_remote_streaming_and_cleanup(tmp_path: LocalPath, failure: str | 
 
     parser = AsyncMock(side_effect=parse_download)
     with (
-        patch("goosebit.updates.swdesc.httpx.AsyncClient", return_value=client),
+        patch("goosebit.util.remote.httpx.AsyncClient", return_value=client),
+        patch("goosebit.updates.swdesc.resolve_remote_url", AsyncMock(return_value=TARGET)),
         patch("goosebit.updates.swdesc.storage.get_temp_dir", AsyncMock(return_value=Path(tmp_path))),
         patch("goosebit.updates.swdesc.parse_file", parser),
     ):
@@ -78,7 +89,8 @@ async def test_remote_rauc_single_buffer(failure: str | None) -> None:
     response = httpx.Response(200, stream=BundleStream())
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response))
     with (
-        patch("goosebit.updates.swdesc.httpx.AsyncClient", return_value=client),
+        patch("goosebit.util.remote.httpx.AsyncClient", return_value=client),
+        patch("goosebit.updates.swdesc.resolve_remote_url", AsyncMock(return_value=TARGET)),
         patch("goosebit.updates.swdesc.io", SimpleNamespace(BytesIO=lambda: buffer)),
         patch("goosebit.updates.swdesc.storage.get_temp_dir", side_effect=AssertionError("Temporary file")),
         patch("goosebit.updates.swdesc.rauc.SquashFsImage.from_bytes", side_effect=AssertionError("Image copy")),

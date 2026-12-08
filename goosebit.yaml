@@ -63,6 +63,16 @@ poll_time: 00:01:00
 # Defaults to a randomized value. If this value is not set, user sessions will not persist when app restarts.
 #secret_key: my_very_top_secret_key123
 
+# Creating software from http(s) URLs. The server downloads the file to read its header.
+#remote_software:
+#  # Set to false if software is only uploaded as files.
+#  enabled: true
+#  # Allow URLs resolving to loopback or private addresses. Link-local addresses (e.g. cloud
+#  # metadata endpoints) are always rejected.
+#  allow_private_networks: true
+#  # Only accept these host names (empty: any host).
+#  allowed_hosts: []
+
 # Lifetime of user sessions and API tokens in seconds, default 12 hours.
 #session_lifetime: 43200
 

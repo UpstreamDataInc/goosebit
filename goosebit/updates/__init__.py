@@ -13,8 +13,23 @@ from goosebit.db.models import Device, Hardware, Software
 from goosebit.device_manager import DeviceManager
 from goosebit.schema.updates import UpdateChunk, UpdateChunkArtifact
 from goosebit.storage import storage
+from goosebit.util.remote import (
+    RemoteSoftwareDisabledError,
+    RemoteUrlError,
+    resolve_remote_url,
+)
 
 from . import swdesc
+
+
+async def check_remote_software_url(url: str) -> None:
+    """Reject disabled or forbidden software URLs before any existing software is touched."""
+    try:
+        await resolve_remote_url(url)
+    except RemoteSoftwareDisabledError as e:
+        raise HTTPException(403, str(e))
+    except RemoteUrlError as e:
+        raise HTTPException(422, f"Software URL not allowed: {e}")
 
 
 async def create_software_update(uri: str, temp_file: Path | None, update_timeout: int | None = None) -> Software:
@@ -32,6 +47,10 @@ async def create_software_update(uri: str, temp_file: Path | None, update_timeou
     elif parsed_uri.scheme.startswith("http"):
         try:
             update_info = await swdesc.parse_remote(uri)
+        except RemoteSoftwareDisabledError as e:
+            raise HTTPException(403, str(e))
+        except RemoteUrlError as e:
+            raise HTTPException(422, f"Software URL not allowed: {e}")
         except Exception:
             raise HTTPException(422, "Software image header cannot be parsed")
     else:

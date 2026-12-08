@@ -11,6 +11,7 @@ from goosebit.auth import (
     redirect_if_unauthenticated,
 )
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.settings import config
 from goosebit.ui.nav import nav
 
 from ..db.models import User
@@ -72,7 +73,11 @@ async def devices_ui(request: Request) -> Response:
 )
 @nav.route("Software", permissions=[GOOSEBIT_PERMISSIONS["software"]["read"]()])
 async def software_ui(request: Request) -> Response:
-    return templates.TemplateResponse(request, "software.html.jinja", context={"title": "Software"})
+    return templates.TemplateResponse(
+        request,
+        "software.html.jinja",
+        context={"title": "Software", "remote_software_enabled": config.remote_software.enabled},
+    )
 
 
 @router.get(
