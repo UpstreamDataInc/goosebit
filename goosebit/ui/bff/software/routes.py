@@ -17,7 +17,7 @@ from goosebit.db.models import Hardware, Rollout, Software
 from goosebit.storage import storage
 from goosebit.ui.bff.common.requests import DataTableRequest
 from goosebit.ui.bff.common.util import parse_datatables_query
-from goosebit.updates import create_software_update
+from goosebit.updates import check_remote_software_url, create_software_update
 from goosebit.util.path import validate_filename
 
 from ..common.columns import SoftwareColumns
@@ -102,6 +102,7 @@ async def put_update(
 ) -> SoftwareUploadResponse | None:
     if url is not None:
         # remote file
+        await check_remote_software_url(url)
         software = await Software.get_or_none(uri=url)
         if software is not None:
             rollout_count = await Rollout.filter(software=software).count()

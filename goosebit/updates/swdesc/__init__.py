@@ -6,11 +6,11 @@ import string
 from collections.abc import AsyncIterator
 from typing import Any
 
-import httpx
 from anyio import Path, open_file
 
 from goosebit.db.models import SoftwareImageFormat
 from goosebit.storage import storage
+from goosebit.util.remote import resolve_remote_url, stream_remote
 
 from . import rauc, swu
 
@@ -18,26 +18,26 @@ logger = logging.getLogger(__name__)
 
 
 async def parse_remote(url: str) -> dict[str, Any]:
-    async with httpx.AsyncClient() as c:
-        async with c.stream("GET", url) as response:
-            response.raise_for_status()
-            chunks = response.aiter_bytes(chunk_size=2**18)
-            first = await anext(chunks, b"")
-            if first.startswith(rauc.MAGIC):
-                # Feed the same seekable buffer to SquashFS; do not copy it with getvalue().
-                # Close it even on parser errors: SquashFS caches retain image instances.
-                with io.BytesIO() as buffer:
-                    digest = hashlib.sha1(first)
-                    buffer.write(first)
-                    async for chunk in chunks:
-                        digest.update(chunk)
-                        buffer.write(chunk)
-                    size = buffer.tell()
-                    buffer.seek(0)
-                    attributes = rauc.parse_stream(buffer)
-                    attributes.update(size=size, hash=digest.hexdigest(), image_format=SoftwareImageFormat.RAUC)
-                    return attributes
-            return await _parse_download(first, chunks)
+    target = await resolve_remote_url(url)
+    async with stream_remote(target) as response:
+        response.raise_for_status()
+        chunks = response.aiter_bytes(chunk_size=2**18)
+        first = await anext(chunks, b"")
+        if first.startswith(rauc.MAGIC):
+            # Feed the same seekable buffer to SquashFS; do not copy it with getvalue().
+            # Close it even on parser errors: SquashFS caches retain image instances.
+            with io.BytesIO() as buffer:
+                digest = hashlib.sha1(first)
+                buffer.write(first)
+                async for chunk in chunks:
+                    digest.update(chunk)
+                    buffer.write(chunk)
+                size = buffer.tell()
+                buffer.seek(0)
+                attributes = rauc.parse_stream(buffer)
+                attributes.update(size=size, hash=digest.hexdigest(), image_format=SoftwareImageFormat.RAUC)
+                return attributes
+        return await _parse_download(first, chunks)
 
 
 async def _parse_download(first: bytes, chunks: AsyncIterator[bytes]) -> dict[str, Any]:

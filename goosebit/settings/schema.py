@@ -70,6 +70,16 @@ class StorageSettings(BaseModel):
     s3: S3StorageSettings | None = None
 
 
+class RemoteSoftwareSettings(BaseModel):
+    # Allow creating software from http(s) URLs. Disable if software is only uploaded as files.
+    enabled: bool = True
+    # Allow URLs resolving to loopback, private or other non-global addresses. Link-local addresses,
+    # which include cloud metadata endpoints, are always rejected.
+    allow_private_networks: bool = True
+    # If not empty, only URLs with one of these host names are accepted
+    allowed_hosts: list[str] = Field(default_factory=list)
+
+
 class GooseBitSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GOOSEBIT_", extra="ignore", env_nested_delimiter="__")
 
@@ -83,6 +93,8 @@ class GooseBitSettings(BaseSettings):
     max_concurrent_updates: int = 1000
 
     default_update_timeout: int = 600
+
+    remote_software: RemoteSoftwareSettings = RemoteSoftwareSettings()
 
     device_auth: DeviceAuthSettings = DeviceAuthSettings()
 

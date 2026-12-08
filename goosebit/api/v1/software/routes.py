@@ -13,7 +13,7 @@ from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Rollout, Software
 from goosebit.schema.software import SoftwareSchema
 from goosebit.storage import storage
-from goosebit.updates import create_software_update
+from goosebit.updates import check_remote_software_url, create_software_update
 from goosebit.util.path import validate_filename
 
 from .requests import SoftwareDeleteRequest
@@ -70,6 +70,7 @@ async def put_update(
 ) -> dict[str, int]:
     if url is not None:
         # remote file
+        await check_remote_software_url(url)
         software = await Software.get_or_none(uri=url)
         if software is not None:
             rollout_count = await Rollout.filter(software=software).count()
