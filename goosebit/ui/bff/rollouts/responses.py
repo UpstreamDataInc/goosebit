@@ -4,7 +4,11 @@ from pydantic import BaseModel, Field
 from tortoise.queryset import QuerySet
 
 from goosebit.schema.rollouts import RolloutSchema
-from goosebit.ui.bff.common.columns import RolloutColumns, orderable_names, searchable_names
+from goosebit.ui.bff.common.columns import (
+    RolloutColumns,
+    orderable_names,
+    searchable_names,
+)
 from goosebit.ui.bff.common.requests import DataTableRequest
 
 
