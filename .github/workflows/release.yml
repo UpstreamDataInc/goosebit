@@ -82,20 +82,20 @@ jobs:
           ref: ${{ needs.prepare-release.outputs.tag && format('refs/tags/{0}', needs.prepare-release.outputs.tag) || '' }}
 
       - name: Build goosebit package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
-        uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
+        uses: JRubics/poetry-publish@4b3306307f536bbfcb559603629b3b4f6aef5ab8 # v2.1
         with:
           pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
           poetry_publish_options: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
 
       - name: Build goosebit-simple-stats package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
-        uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
+        uses: JRubics/poetry-publish@4b3306307f536bbfcb559603629b3b4f6aef5ab8 # v2.1
         with:
           pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
           poetry_publish_options: --skip-existing ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
           package_directory: plugins/goosebit_simple_stats
 
       - name: Build goosebit-forwarded-header package ${{ github.event_name != 'pull_request' && 'and push to PyPI' || '' }}
-        uses: JRubics/poetry-publish@7100bd02517e9f82452e6247849042f6c74dde04 # v2.0
+        uses: JRubics/poetry-publish@4b3306307f536bbfcb559603629b3b4f6aef5ab8 # v2.1
         with:
           pypi_token: ${{ github.event_name == 'pull_request' && 'none' || secrets.PYPI_API_KEY }}
           poetry_publish_options: --skip-existing ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
