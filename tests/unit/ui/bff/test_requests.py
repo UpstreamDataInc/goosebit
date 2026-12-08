@@ -8,8 +8,8 @@ from goosebit.ui.bff.common.columns import (
     orderable_names,
     searchable_names,
 )
-from goosebit.ui.bff.common.responses import DTColumnDescription
 from goosebit.ui.bff.common.requests import DataTableRequest
+from goosebit.ui.bff.common.responses import DTColumnDescription
 
 
 def test_restricted_drops_unknown_filters_and_order() -> None:
