@@ -26,8 +26,10 @@ logger = logging.getLogger(__name__)
 def validate_user_permissions_with_nav_redirect(
     connection: HTTPConnection,
     security: SecurityScopes,
-    user: User = Depends(get_current_user),
+    user: User | None = Depends(get_current_user),
 ) -> HTTPConnection:
+    if user is None or not user.enabled:
+        raise HTTPException(status_code=302, headers={"location": str(connection.url_for("login_get"))})
     if not check_permissions(security.scopes, user.permissions):
         logger.warning(f"{user.username} does not have sufficient permissions")
         for item in nav.items:

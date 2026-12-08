@@ -92,3 +92,22 @@ class PermissionHandler:
 
 
 HANDLER = PermissionHandler([GOOSEBIT_PERMISSIONS])
+
+
+def _permission_values(permissions: list[Permission]) -> set[str]:
+    values: set[str] = set()
+    for permission in permissions:
+        values.add(permission.value)
+        values |= _permission_values(permission.sub_permissions or [])
+    return values
+
+
+def is_known_permission(permission: str) -> bool:
+    """Check that a permission string refers to a defined permission (optionally negated or as wildcard)."""
+    name = permission[1:] if permission.startswith("!") else permission
+    if name == "*":
+        return True
+    known = _permission_values(HANDLER.permissions)
+    if name.endswith(".*"):
+        name = name[:-2]
+    return name in known

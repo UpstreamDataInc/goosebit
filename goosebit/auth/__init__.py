@@ -175,7 +175,7 @@ async def validate_current_user(user: Annotated[User, Depends(get_current_user)]
 def validate_user_permissions(
     connection: HTTPConnection,
     security: SecurityScopes,
-    user: User = Depends(get_current_user),
+    user: User = Depends(validate_current_user),
 ) -> HTTPConnection:
     if not check_permissions(security.scopes, user.permissions):
         logger.warning(f"{user.username} does not have sufficient permissions")
@@ -205,6 +205,28 @@ def _check_permission(scope: str, permission: str) -> bool:
     for idx, permission in enumerate(permission.split(".")):
         if permission == "*":
             continue
-        if not split_scope[idx] == permission:
+        # a permission more specific than the scope does not grant it (e.g. "a.b.c" for scope "a.b")
+        if idx >= len(split_scope) or not split_scope[idx] == permission:
             return False
+    return True
+
+
+def can_grant_permissions(granter_permissions: Iterable[str], permissions: Iterable[str]) -> bool:
+    """A user may only grant permissions they hold themselves; denials ("!...") only restrict and are always allowed.
+
+    A granted permission covering one of the granter's denials (e.g. "goosebit" for a granter with
+    "!goosebit.settings") must be accompanied by the same denial.
+    """
+    granter_permissions = list(granter_permissions)
+    permissions = list(permissions)
+    granter_denials = [p.lstrip("!") for p in granter_permissions if p.startswith("!")]
+    granted_denials = {p.lstrip("!") for p in permissions if p.startswith("!")}
+    for permission in permissions:
+        if permission.startswith("!"):
+            continue
+        if not check_permissions([permission], granter_permissions):
+            return False
+        for denial in granter_denials:
+            if _check_permission(denial, permission) and denial not in granted_denials:
+                return False
     return True
