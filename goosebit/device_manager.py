@@ -22,6 +22,7 @@ from goosebit.db.models import (
 )
 from goosebit.schema.updates import UpdateChunk
 from goosebit.settings import config
+from goosebit.util.version import Version
 
 caches.set_config(
     {
@@ -292,6 +293,45 @@ class DeviceManager:
 
         assert device.update_mode == UpdateModeEnum.PINNED
         return None
+
+    @staticmethod
+    async def get_target_software(devices: list[Device]) -> dict[str, Software | None]:
+        """Resolve the target software of many devices with a constant number of queries.
+
+        Same result as _get_software() per device, which needs several queries for every device and
+        is too slow for device lists. Software is returned with its compatibility prefetched.
+        """
+        software_list = await Software.all().prefetch_related("compatibility")
+        software_by_id = {s.id: s for s in software_list}
+        compatible_hardware = {s.id: {hw.id for hw in s.compatibility} for s in software_list}
+        # newest first, as get_rollout() picks the newest unpaused rollout
+        rollouts = await Rollout.filter(paused=False).order_by("-created_at")
+        latest_by_hardware: dict[int, Software | None] = {}
+
+        def is_compatible(software_id: int, hardware_id: int) -> bool:
+            return hardware_id in compatible_hardware.get(software_id, ())
+
+        targets: dict[str, Software | None] = {}
+        for device in devices:
+            software: Software | None = None
+            if device.update_mode == UpdateModeEnum.ASSIGNED:
+                software = software_by_id.get(device.assigned_software_id)
+            elif device.update_mode == UpdateModeEnum.ROLLOUT:
+                rollout = next(
+                    (r for r in rollouts if r.feed == device.feed and is_compatible(r.software_id, device.hardware_id)),
+                    None,
+                )
+                if rollout is not None:
+                    software = software_by_id.get(rollout.software_id)
+            elif device.update_mode == UpdateModeEnum.LATEST:
+                if device.hardware_id not in latest_by_hardware:
+                    candidates = [sw for sw in software_list if is_compatible(sw.id, device.hardware_id)]
+                    latest_by_hardware[device.hardware_id] = max(
+                        candidates, key=lambda sw: Version.parse(sw.version), default=None
+                    )
+                software = latest_by_hardware[device.hardware_id]
+            targets[device.id] = software
+        return targets
 
     @staticmethod
     def add_update_source(
