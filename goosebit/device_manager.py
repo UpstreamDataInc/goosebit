@@ -384,8 +384,7 @@ class DeviceManager:
     async def delete_devices(ids: list[str]) -> None:
         await Device.filter(id__in=ids).delete()
         for dev_id in ids:
-            result = await caches.get("default").delete(dev_id)
-            assert result == 1, "device has been cached"
+            await caches.get("default").delete(dev_id)
 
 
 LOG_TRUNCATED_MARKER = "[... older log output truncated ...]\n"
