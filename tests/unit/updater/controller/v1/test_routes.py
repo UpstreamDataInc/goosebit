@@ -175,6 +175,24 @@ async def test_register_device(async_client: AsyncClient, test_data: Dict[str, A
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("result,counts", [("success", (1, 0)), ("failure", (0, 1))])
+async def test_rollout_repeated_feedback_counts_once(
+    async_client: AsyncClient, test_data: Dict[str, Any], result: str, counts: tuple[int, int]
+) -> None:
+    device = test_data["device_rollout"]
+    software = test_data["software_release"]
+    rollout = test_data["rollout_default"]
+
+    await _poll(async_client, device.id, software)
+    await _feedback(async_client, device.id, software, "none", "proceeding")
+    for _ in range(2):
+        await _feedback(async_client, device.id, software, result, "closed")
+
+    await rollout.refresh_from_db()
+    assert (rollout.success_count, rollout.failure_count) == counts
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("delete_software", [False, True])
 async def test_rollout_full(async_client: AsyncClient, test_data: Dict[str, Any], delete_software: bool) -> None:
     device = test_data["device_rollout"]
