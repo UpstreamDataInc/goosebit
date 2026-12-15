@@ -232,6 +232,15 @@ class SettingsUsersColumns:
     )
 
 
+class SettingsAPIKeysColumns:
+    name = DTColumnDescription(title="Name", data="name", name="name", searchable=True, orderable=True)
+    enabled = DTColumnDescription(title="Enabled", data="enabled", name="enabled", searchable=True, orderable=True)
+    permissions = DTColumnDescription(title="Permissions", data="permissions", searchable=True, orderable=False)
+    last_used_at = DTColumnDescription(
+        title="Last used", data="last_used_at", name="last_used_at", searchable=False, orderable=True
+    )
+
+
 def _column_descriptions(columns: type) -> list[DTColumnDescription]:
     return [value for value in vars(columns).values() if isinstance(value, DTColumnDescription)]
 

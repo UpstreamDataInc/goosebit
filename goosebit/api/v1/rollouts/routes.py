@@ -3,28 +3,25 @@ from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
 from goosebit.auth import validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.auth.permissions import ROLLOUT_PERMISSIONS
 from goosebit.db.models import Rollout, Software
 
 from .requests import RolloutsDeleteRequest, RolloutsPatchRequest, RolloutsPutRequest
 from .responses import RolloutsPutResponse, RolloutsResponse
 
 router = APIRouter(prefix="/rollouts", tags=["rollouts"])
+read_access = Security(validate_user_permissions, scopes=[ROLLOUT_PERMISSIONS["read"]()])
+write_access = Security(validate_user_permissions, scopes=[ROLLOUT_PERMISSIONS["write"]()])
+delete_access = Security(validate_user_permissions, scopes=[ROLLOUT_PERMISSIONS["delete"]()])
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["rollout"]["read"]()])],
-)
+@router.get("", dependencies=[read_access])
 async def rollouts_get(_: Request) -> RolloutsResponse:
     rollouts = await Rollout.all().prefetch_related("software", "software__compatibility")
     return RolloutsResponse(rollouts=rollouts)
 
 
-@router.put(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["rollout"]["write"]()])],
-)
+@router.put("", dependencies=[write_access])
 async def rollouts_put(_: Request, rollout: RolloutsPutRequest) -> RolloutsPutResponse:
     software = await Software.filter(id=rollout.software_id)
     if len(software) == 0:
@@ -39,19 +36,13 @@ async def rollouts_put(_: Request, rollout: RolloutsPutRequest) -> RolloutsPutRe
     return RolloutsPutResponse(success=True, id=created_rollout.id)
 
 
-@router.patch(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["rollout"]["write"]()])],
-)
+@router.patch("", dependencies=[write_access])
 async def rollouts_patch(_: Request, rollouts: RolloutsPatchRequest) -> StatusResponse:
     await Rollout.filter(id__in=rollouts.ids).update(paused=rollouts.paused)
     return StatusResponse(success=True)
 
 
-@router.delete(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["rollout"]["delete"]()])],
-)
+@router.delete("", dependencies=[delete_access])
 async def rollouts_delete(_: Request, rollouts: RolloutsDeleteRequest) -> StatusResponse:
     await Rollout.filter(id__in=rollouts.ids).delete()
     return StatusResponse(success=True)

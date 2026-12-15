@@ -6,7 +6,6 @@ from typing import Annotated, AsyncGenerator, Awaitable, Callable
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.requests import Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.security import OAuth2PasswordRequestForm
@@ -76,14 +75,6 @@ app = FastAPI(
         "identifier": "Apache-2.0",
     },
     redoc_url=None,
-    docs_url=None,
-    openapi_tags=[
-        {
-            "name": "login",
-            "description": "API authentication.  "
-            "Can be used in the `authorization` header, in the format `{token_type} {access_token}`.",
-        }
-    ],
 )
 if isinstance(config.tenant, list):
     for tenant in config.tenant:
@@ -161,7 +152,7 @@ async def login_get(request: Request) -> Response:
     return templates.TemplateResponse(request, "login.html.jinja")
 
 
-@app.post("/login", tags=["login"])
+@app.post("/login", include_in_schema=False)
 async def login_post(
     request: Request, response: Response, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]
 ) -> dict[str, str]:
@@ -191,13 +182,3 @@ async def logout(request: Request) -> RedirectResponse:
     resp = RedirectResponse(request.url_for("login_get"), status_code=302)
     resp.delete_cookie(key=SESSION_COOKIE, path="/", httponly=True, samesite="lax")
     return resp
-
-
-@app.get("/docs", include_in_schema=False)
-async def swagger_docs(request: Request) -> Response:
-    return get_swagger_ui_html(
-        title="gooseBit docs",
-        openapi_url="/openapi.json",
-        swagger_favicon_url=str(request.url_for("static", path="/favicon.svg")),
-        swagger_ui_parameters={"operationsSorter": "alpha"},
-    )

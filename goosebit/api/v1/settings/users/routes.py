@@ -1,83 +1,113 @@
-from __future__ import annotations
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Security
-from fastapi.requests import Request
+from tortoise.transactions import in_transaction
 
 from goosebit.api.responses import StatusResponse
-from goosebit.auth import (
-    can_grant_permissions,
-    validate_current_user,
-    validate_user_permissions,
-)
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS, is_known_permission
-from goosebit.db.models import User
+from goosebit.auth import can_grant_permissions, validate_user_permissions
+from goosebit.auth.permissions import SETTINGS_USERS_PERMISSIONS
+from goosebit.db.models import APIKey, User
+from goosebit.schema.users import UserSchema
 from goosebit.users import UserManager, create_user
 
-from .requests import UsersDeleteRequest, UsersPatchRequest, UsersPutRequest
+from ..permissions import Principal, check_expected_permissions, validate_grant
+from .requests import (
+    UserPatchRequest,
+    UsersDeleteRequest,
+    UsersPatchRequest,
+    UsersPutRequest,
+)
 from .responses import SettingsUsersResponse
 
 router = APIRouter(prefix="/users")
+read_access = Security(validate_user_permissions, scopes=[SETTINGS_USERS_PERMISSIONS["read"]()])
+write_access = Security(validate_user_permissions, scopes=[SETTINGS_USERS_PERMISSIONS["write"]()])
+delete_access = Security(validate_user_permissions, scopes=[SETTINGS_USERS_PERMISSIONS["delete"]()])
 
 
-async def _ensure_manageable(current_user: User, usernames: list[str]) -> None:
-    # users must not manage themselves (lockout) or users holding permissions they do not have themselves
-    for username in usernames:
-        if username == current_user.username:
+def validate_create(config: UsersPutRequest, principal: Principal) -> UsersPutRequest:
+    validate_grant(principal, config.permissions)
+    return config
+
+
+def validate_patch(config: UserPatchRequest, principal: Principal) -> UserPatchRequest:
+    validate_grant(principal, config.permissions)
+    return config
+
+
+async def get_manageable_users(
+    usernames: list[str], principal: User | APIKey, *, require_all: bool = True
+) -> list[User]:
+    users: list[User] = await User.filter(username__in=usernames).order_by("username").select_for_update()
+    for user in users:
+        if isinstance(principal, User) and user.username == principal.username:
             raise HTTPException(403, "You cannot modify your own user")
-        user = await User.get_or_none(username=username)
-        if user is not None and not can_grant_permissions(current_user.permissions, user.permissions):
-            raise HTTPException(403, f"Not enough permissions to modify user {username}")
+        if not can_grant_permissions(principal.permissions, user.permissions):
+            raise HTTPException(403, f"Not enough permissions to modify user {user.username}")
+    if require_all:
+        missing = set(usernames) - {user.username for user in users}
+        if missing:
+            raise HTTPException(404, f"User with username {min(missing)} not found")
+    return users
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["read"]()])],
-)
-async def settings_users_get(_: Request) -> SettingsUsersResponse:
-    users = await User.all()
+@router.get("", dependencies=[read_access])
+async def settings_users_get() -> SettingsUsersResponse:
+    users = [UserSchema.model_validate(user) for user in await User.all()]
     return SettingsUsersResponse(users=users)
 
 
-@router.put(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["write"]()])],
-)
-async def settings_users_put(
-    _: Request, user: UsersPutRequest, current_user: User = Depends(validate_current_user)
-) -> StatusResponse:
-    unknown = [p for p in user.permissions if not is_known_permission(p)]
-    if unknown:
-        raise HTTPException(422, f"Unknown permissions: {', '.join(unknown)}")
-    if not can_grant_permissions(current_user.permissions, user.permissions):
-        raise HTTPException(403, "Cannot grant permissions you do not have yourself")
-    await create_user(username=user.username, password=user.password, permissions=user.permissions)
+@router.put("", dependencies=[write_access])
+async def settings_users_put(config: Annotated[UsersPutRequest, Depends(validate_create)]) -> StatusResponse:
+    await create_user(username=config.username, password=config.password, permissions=config.permissions)
     return StatusResponse(success=True)
 
 
-@router.delete(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["delete"]()])],
-)
-async def settings_users_delete(
-    _: Request, config: UsersDeleteRequest, current_user: User = Depends(validate_current_user)
-) -> StatusResponse:
-    await _ensure_manageable(current_user, config.usernames)
-    await UserManager.delete_users(config.usernames)
+async def delete_users(usernames: list[str], principal: User | APIKey, *, require_all: bool) -> StatusResponse:
+    async with in_transaction():
+        users = await get_manageable_users(usernames, principal, require_all=require_all)
+        await User.filter(username__in=[user.username for user in users]).delete()
+    for username in set(usernames):
+        await UserManager.invalidate_user(username)
+    await UserManager.refresh_count()
     return StatusResponse(success=True)
 
 
-@router.patch(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["delete"]()])],
-)
-async def settings_users_patch(
-    _: Request, config: UsersPatchRequest, current_user: User = Depends(validate_current_user)
-) -> StatusResponse:
-    await _ensure_manageable(current_user, config.usernames)
-    for username in config.usernames:
-        if await User.get_or_none(username=username) is None:
-            raise HTTPException(404, f"User with username {username} not found")
+@router.delete("", dependencies=[delete_access])
+async def settings_users_delete(config: UsersDeleteRequest, principal: Principal) -> StatusResponse:
+    return await delete_users(config.usernames, principal, require_all=False)
 
-        user = await UserManager.get_user(username)
-        await UserManager.update_enabled(user, config.enabled)
+
+@router.patch("", dependencies=[write_access])
+async def settings_users_patch(config: UsersPatchRequest, principal: Principal) -> StatusResponse:
+    async with in_transaction():
+        await get_manageable_users(config.usernames, principal)
+        await User.filter(username__in=config.usernames).update(enabled=config.enabled)
+    for username in set(config.usernames):
+        await UserManager.invalidate_user(username)
     return StatusResponse(success=True)
+
+
+async def update_user(username: str, config: UserPatchRequest, principal: User | APIKey) -> UserSchema:
+    updates = config.model_dump(exclude_none=True, include={"enabled", "permissions"})
+    async with in_transaction():
+        [user] = await get_manageable_users([username], principal)
+        check_expected_permissions(user.permissions, config.expected_permissions)
+        if updates:
+            user.update_from_dict(updates)
+            await user.save(update_fields=list(updates))
+    if updates:
+        await UserManager.invalidate_user(username)
+    return UserSchema.model_validate(user)
+
+
+@router.patch("/{username:path}", dependencies=[write_access])
+async def settings_user_patch(
+    username: str, config: Annotated[UserPatchRequest, Depends(validate_patch)], principal: Principal
+) -> UserSchema:
+    return await update_user(username, config, principal)
+
+
+@router.delete("/{username:path}", dependencies=[delete_access])
+async def settings_user_delete(username: str, principal: Principal) -> StatusResponse:
+    return await delete_users([username], principal, require_all=True)

@@ -9,7 +9,7 @@ from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
 from goosebit.auth import validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.auth.permissions import SOFTWARE_PERMISSIONS
 from goosebit.db.models import Rollout, Software
 from goosebit.schema.software import SoftwareSchema
 from goosebit.settings import config
@@ -22,6 +22,9 @@ from .requests import SoftwareDeleteRequest
 from .responses import SoftwareResponse
 
 router = APIRouter(prefix="/software", tags=["software"])
+read_access = Security(validate_user_permissions, scopes=[SOFTWARE_PERMISSIONS["read"]()])
+write_access = Security(validate_user_permissions, scopes=[SOFTWARE_PERMISSIONS["write"]()])
+delete_access = Security(validate_user_permissions, scopes=[SOFTWARE_PERMISSIONS["delete"]()])
 
 
 async def _upload_chunks(file: UploadFile) -> AsyncIterator[bytes]:
@@ -29,19 +32,13 @@ async def _upload_chunks(file: UploadFile) -> AsyncIterator[bytes]:
         yield chunk
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
-)
+@router.get("", dependencies=[read_access])
 async def software_get(_: Request) -> SoftwareResponse:
     software = await Software.all().prefetch_related("compatibility")
     return SoftwareResponse(software=[SoftwareSchema.model_validate(s) for s in software])
 
 
-@router.delete(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["delete"]()])],
-)
+@router.delete("", dependencies=[delete_access])
 async def software_delete(_: Request, delete_req: SoftwareDeleteRequest) -> StatusResponse:
     success = False
     for software_id in delete_req.software_ids:
@@ -65,10 +62,7 @@ async def software_delete(_: Request, delete_req: SoftwareDeleteRequest) -> Stat
     return StatusResponse(success=success)
 
 
-@router.put(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["write"]()])],
-)
+@router.put("", dependencies=[write_access])
 async def put_update(
     _: Request,
     file: UploadFile | None = File(None),

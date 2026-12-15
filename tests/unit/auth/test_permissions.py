@@ -69,3 +69,13 @@ def test_can_grant_respects_granter_denials() -> None:
     assert not can_grant_permissions(granter, ["goosebit.settings.users.write"])
     assert can_grant_permissions(granter, ["goosebit", "!goosebit.settings"])
     assert can_grant_permissions(granter, ["goosebit.device"])
+
+
+def test_can_grant_intermediate_wildcard_respects_overlapping_denials() -> None:
+    from goosebit.auth import can_grant_permissions
+
+    grant = "goosebit.*.read"
+    granter = ["goosebit", "!goosebit.device"]
+    assert not can_grant_permissions(granter, [grant])
+    assert can_grant_permissions(granter, [grant, "!goosebit.device"])
+    assert can_grant_permissions(["goosebit", "!goosebit.device.write"], [grant])

@@ -11,12 +11,10 @@ from goosebit.db.models import Device, Software
 from .responses import SimpleStatsResponse
 
 router = APIRouter(prefix="/stats", tags=["stats"])
+read_access = Security(validate_user_permissions, scopes=["stats.read"])
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=["stats.read"])],
-)
+@router.get("", dependencies=[read_access])
 async def stats_get(_: Request) -> SimpleStatsResponse:
     data = {}
     if SimpleStatsShow.DEVICE_COUNT in config.simple_stats_show:
