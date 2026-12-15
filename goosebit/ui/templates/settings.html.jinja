@@ -147,54 +147,56 @@
         </div>
     </div>
     {% if show_users and can_write_users %}
-        <div class="modal modal-lg fade"
-             id="create-user-modal"
-             aria-labelledby="create-user-title"
-             tabindex="-1">
-            <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered modal-xl">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="create-user-title">Create User</h2>
-                        <button type="button"
-                                class="btn-close"
-                                data-bs-dismiss="modal"
-                                aria-label="Close"></button>
-                    </div>
-                    <form id="create-user-form"
-                          class="h-100 overflow-auto needs-validation"
-                          novalidate>
-                        <div class="modal-body">
-                            <div class="input-group mb-3 has-validation">
-                                <span class="input-group-text">Username</span>
-                                <input class="form-control" type="text" id="create-user-username" required />
-                                <div class="invalid-feedback">Username missing.</div>
-                            </div>
-                            <div class="input-group mb-3 has-validation">
-                                <span class="input-group-text">Password</span>
-                                <input class="form-control"
-                                       type="password"
-                                       id="create-user-password"
-                                       autocomplete="new-password"
-                                       required />
-                                <div class="invalid-feedback">Password missing.</div>
-                            </div>
-                            <div class="input-group mb-3 has-validation">
-                                <input type="checkbox"
-                                       id="create-user-permissions-validator"
-                                       required
-                                       style="display:none">
-                                <div class="col" id="create-user-permissions"></div>
-                                <div class="invalid-feedback">Please set at least one permission.</div>
-                            </div>
-                            <input class="btn btn-outline-light w-100"
-                                   id="create-user-submit"
-                                   type="submit"
-                                   value="Create User" />
+        {% if request.scope.config.standard_login_enabled %}
+            <div class="modal modal-lg fade"
+                 id="create-user-modal"
+                 aria-labelledby="create-user-title"
+                 tabindex="-1">
+                <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered modal-xl">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2 class="modal-title fs-5" id="create-user-title">Create User</h2>
+                            <button type="button"
+                                    class="btn-close"
+                                    data-bs-dismiss="modal"
+                                    aria-label="Close"></button>
                         </div>
-                    </form>
+                        <form id="create-user-form"
+                              class="h-100 overflow-auto needs-validation"
+                              novalidate>
+                            <div class="modal-body">
+                                <div class="input-group mb-3 has-validation">
+                                    <span class="input-group-text">Username</span>
+                                    <input class="form-control" type="text" id="create-user-username" required />
+                                    <div class="invalid-feedback">Username missing.</div>
+                                </div>
+                                <div class="input-group mb-3 has-validation">
+                                    <span class="input-group-text">Password</span>
+                                    <input class="form-control"
+                                           type="password"
+                                           id="create-user-password"
+                                           autocomplete="new-password"
+                                           required />
+                                    <div class="invalid-feedback">Password missing.</div>
+                                </div>
+                                <div class="input-group mb-3 has-validation">
+                                    <input type="checkbox"
+                                           id="create-user-permissions-validator"
+                                           required
+                                           style="display:none">
+                                    <div class="col" id="create-user-permissions"></div>
+                                    <div class="invalid-feedback">Please set at least one permission.</div>
+                                </div>
+                                <input class="btn btn-outline-light w-100"
+                                       id="create-user-submit"
+                                       type="submit"
+                                       value="Create User" />
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
+        {% endif %}
         <div class="modal fade"
              id="edit-user-modal"
              aria-labelledby="edit-user-title"

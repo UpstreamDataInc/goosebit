@@ -1,0 +1,10 @@
+{% extends "login.html.jinja" %}
+{% set title = "Access pending" %}
+{% block content %}
+    <h1 class="h4">Access pending</h1>
+    <p>
+        Ask your gooseBit administrator to grant access to <strong class="text-break">{{ username }}</strong>.
+    </p>
+    <a class="btn btn-outline-light" href="{{ url_for('ui_root').path }}">Retry</a>
+    <a class="btn btn-link" href="{{ url_for('logout').path }}">Sign out</a>
+{% endblock content %}

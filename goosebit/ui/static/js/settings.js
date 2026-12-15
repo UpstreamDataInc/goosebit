@@ -26,8 +26,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     const form = document.getElementById("create-user-form");
     const buttons = [];
     if (form) {
+        buttons.push(setupCreateUser(form));
+    }
+    if (document.getElementById("edit-user-form")) {
         buttons.push(
-            setupCreateUser(form),
             setupUserEditor(),
             {
                 extend: "selected",

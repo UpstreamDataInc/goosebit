@@ -39,32 +39,42 @@
                         <div id="setup_error" class="alert alert-danger d-none" role="alert">
                             <!-- Error message will be inserted here -->
                         </div>
-                        <form method="post" id="setup_form">
-                            <div class="form-outline form-white mb-4">
-                                <input type="email"
-                                       id="username"
-                                       name="username"
-                                       placeholder="Email"
-                                       class="form-control form-control-lg" />
-                            </div>
-                            <div class="form-outline form-white mb-4">
-                                <input type="password"
-                                       id="password"
-                                       name="password"
-                                       placeholder="Password"
-                                       autocomplete="new-password"
-                                       class="form-control form-control-lg" />
-                            </div>
-                            <div class="form-outline form-white mb-4">
-                                <input type="password"
-                                       id="password_confirm"
-                                       name="password_confirm"
-                                       placeholder="Confirm Password"
-                                       autocomplete="new-password"
-                                       class="form-control form-control-lg" />
-                            </div>
-                            <button class="btn btn-outline-light btn-lg px-5 w-100" type="submit">Setup</button>
-                        </form>
+                        {% if request.query_params.get("sso_error") %}
+                            <div class="alert alert-danger" role="alert">SSO sign-in failed. Please try again.</div>
+                        {% endif %}
+                        {% if request.scope.config.standard_login_enabled %}
+                            <form method="post" id="setup_form">
+                                <div class="form-outline form-white mb-4">
+                                    <input type="email"
+                                           id="username"
+                                           name="username"
+                                           placeholder="Email"
+                                           class="form-control form-control-lg" />
+                                </div>
+                                <div class="form-outline form-white mb-4">
+                                    <input type="password"
+                                           id="password"
+                                           name="password"
+                                           placeholder="Password"
+                                           autocomplete="new-password"
+                                           class="form-control form-control-lg" />
+                                </div>
+                                <div class="form-outline form-white mb-4">
+                                    <input type="password"
+                                           id="password_confirm"
+                                           name="password_confirm"
+                                           placeholder="Confirm Password"
+                                           autocomplete="new-password"
+                                           class="form-control form-control-lg" />
+                                </div>
+                                <button class="btn btn-outline-light btn-lg px-5 w-100" type="submit">Setup</button>
+                            </form>
+                        {% elif request.scope.config.sso.bootstrap_admin_subject %}
+                            <a class="btn btn-outline-light btn-lg px-5 w-100 mt-3"
+                               href="{{ url_for('sso_login').path }}?setup=true">Set up admin with SSO</a>
+                        {% else %}
+                            <p>Set <code>sso.bootstrap_admin_subject</code> to enable initial admin setup.</p>
+                        {% endif %}
                     </div>
                 </div>
             </div>

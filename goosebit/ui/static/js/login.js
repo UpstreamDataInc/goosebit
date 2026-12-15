@@ -31,7 +31,7 @@ async function login() {
     }
 }
 
-loginForm.addEventListener("submit", (event) => {
+loginForm?.addEventListener("submit", (event) => {
     event.preventDefault();
     errorContainer.classList.add("d-none"); // Hide error before new attempt
     login();

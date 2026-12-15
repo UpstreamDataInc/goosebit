@@ -1,14 +1,26 @@
+import json
 import os
+import re
 from enum import StrEnum
+from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from joserfc.jwk import OctKey
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
+    SettingsError,
     YamlConfigSettingsSource,
 )
 
@@ -85,6 +97,76 @@ class RemoteSoftwareSettings(BaseModel):
     allowed_hosts: list[str] = Field(default_factory=list)
 
 
+def https_url(value: str) -> str:
+    url = urlsplit(value)
+    if url.scheme != "https" or not url.hostname or url.username is not None or "#" in value:
+        raise ValueError("Expected an absolute HTTPS URL without credentials or a fragment")
+    return value
+
+
+GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
+
+
+class GoogleSSOSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_domain: str | None = None
+
+    @field_validator("workspace_domain")
+    @classmethod
+    def validate_workspace_domain(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        domain = value.strip().lower()
+        if len(domain) > 253 or not re.fullmatch(rf"{label}(?:\.{label})+", domain):
+            raise ValueError("Expected a Google Workspace domain such as example.com")
+        return domain
+
+
+class SSOSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    issuer: str
+    client_id: str = Field(min_length=1)
+    client_secret: SecretStr | None = None
+    client_auth_method: Literal["client_secret_basic", "client_secret_post", "none"] = "client_secret_basic"
+    redirect_uri: str
+    google: GoogleSSOSettings = Field(default_factory=GoogleSSOSettings)
+    signing_algorithm: Literal["RS256", "RS384", "RS512", "PS256", "ES256", "ES384", "ES512"] = "RS256"
+    scopes: list[str] = Field(default_factory=lambda: ["openid", "profile", "email"])
+    default_permissions: list[str] = Field(default_factory=list)
+    # Explicit mapping from OIDC subjects to existing gooseBit usernames.
+    account_links: dict[str, str] = Field(default_factory=dict)
+    bootstrap_admin_subject: str | None = Field(default=None, min_length=1)
+
+    @property
+    def provider_id(self) -> str:
+        return sha256(json.dumps([self.issuer, self.client_id]).encode()).hexdigest()
+
+    def identity_for_subject(self, subject: str) -> str:
+        return sha256(f"{self.provider_id}:{subject}".encode()).hexdigest()
+
+    @field_validator("issuer", "redirect_uri")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        if "?" in value:
+            raise ValueError("Expected a URL without a query")
+        return https_url(value)
+
+    @model_validator(mode="after")
+    def validate_client(self) -> "SSOSettings":
+        if self.google.workspace_domain is not None and self.issuer != GOOGLE_OIDC_ISSUER:
+            raise ValueError(f"google.workspace_domain requires the Google issuer {GOOGLE_OIDC_ISSUER}")
+        if self.client_auth_method != "none" and not (self.client_secret and self.client_secret.get_secret_value()):
+            raise ValueError("A client secret is required for the selected SSO client authentication method")
+        if "openid" not in self.scopes:
+            raise ValueError("SSO scopes must include openid")
+        if len(set(self.account_links.values())) != len(self.account_links):
+            raise ValueError("Each existing account can be linked to one SSO subject")
+        return self
+
+
 class GooseBitSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GOOSEBIT_", extra="ignore", env_nested_delimiter="__")
 
@@ -107,6 +189,9 @@ class GooseBitSettings(BaseSettings):
     remote_software: RemoteSoftwareSettings = RemoteSoftwareSettings()
 
     device_auth: DeviceAuthSettings = DeviceAuthSettings()
+
+    standard_login_enabled: bool = True
+    sso: SSOSettings | None = None
 
     secret_key: OctKey = Field(default_factory=OctKey.generate_key)
 
@@ -133,6 +218,12 @@ class GooseBitSettings(BaseSettings):
 
     rauc_compatible_pattern: str | None = None
 
+    @model_validator(mode="after")
+    def validate_login_settings(self) -> "GooseBitSettings":
+        if not self.standard_login_enabled and self.sso is None:
+            raise ValueError("SSO is required when standard login is disabled")
+        return self
+
     @field_validator("secret_key", mode="before")
     @classmethod
     def import_secret_key(cls, v: Any) -> OctKey:
@@ -149,6 +240,9 @@ class GooseBitSettings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
+        if any(name.upper().startswith("GOOSEBIT_SSO__ACCOUNT_LINKS__") for name in os.environ):
+            raise SettingsError("Use a JSON object in GOOSEBIT_SSO__ACCOUNT_LINKS to preserve subject case")
+
         settings_sources = [env_settings]
         config_files = []
 
