@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Iterable
 
-from pydantic import BaseModel, BeforeValidator, Field, computed_field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, computed_field
 from tortoise.expressions import Q
 
 
@@ -60,7 +60,7 @@ class DataTableRequest(BaseModel):
     draw: int = 1
     order: list[DataTableOrderSchema] = list()
     start: int = 0
-    length: Annotated[int | None, BeforeValidator(lambda value: None if value == -1 else value)] = None
+    length: Annotated[int | None, AfterValidator(lambda value: None if value == -1 else value)] = None
     search: DataTableSearchSchema = DataTableSearchSchema()
     columns: list[DataTableColumnSchema] = Field(default_factory=list)
 

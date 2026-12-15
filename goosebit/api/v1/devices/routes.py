@@ -7,7 +7,7 @@ from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
 from goosebit.auth import can_read_device_tokens, validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.auth.permissions import DEVICE_PERMISSIONS
 from goosebit.db.models import Device, Software, UpdateModeEnum
 from goosebit.device_manager import DeviceManager
 from goosebit.schema.devices import DeviceSchema, hide_auth_tokens
@@ -18,12 +18,12 @@ from .requests import DevicesDeleteRequest, DevicesPatchRequest, DevicesPutReque
 from .responses import DevicesResponse
 
 router = APIRouter(prefix="/devices", tags=["devices"])
+read_access = Security(validate_user_permissions, scopes=[DEVICE_PERMISSIONS["read"]()])
+write_access = Security(validate_user_permissions, scopes=[DEVICE_PERMISSIONS["write"]()])
+delete_access = Security(validate_user_permissions, scopes=[DEVICE_PERMISSIONS["delete"]()])
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
-)
+@router.get("", dependencies=[read_access])
 async def devices_get(request: Request) -> DevicesResponse:
     devices = await Device.all().prefetch_related("hardware", "assigned_software", "assigned_software__compatibility")
     response = DevicesResponse(devices=devices)
@@ -42,19 +42,13 @@ async def set_target_software(schemas: list[DeviceSchema], devices: list[Device]
     return schemas
 
 
-@router.delete(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["delete"]()])],
-)
+@router.delete("", dependencies=[delete_access])
 async def devices_delete(_: Request, config: DevicesDeleteRequest) -> StatusResponse:
     await DeviceManager.delete_devices(config.devices)
     return StatusResponse(success=True)
 
 
-@router.patch(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["write"]()])],
-)
+@router.patch("", dependencies=[write_access])
 async def devices_patch(_: Request, config: DevicesPatchRequest) -> StatusResponse:
     for dev_id in config.devices:
         if await Device.get_or_none(id=dev_id) is None:
@@ -81,10 +75,7 @@ async def devices_patch(_: Request, config: DevicesPatchRequest) -> StatusRespon
     return StatusResponse(success=True)
 
 
-@router.put(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["write"]()])],
-)
+@router.put("", dependencies=[write_access])
 async def devices_put(_: Request, config: DevicesPutRequest) -> StatusResponse:
     for dev_id in config.devices:
         device = await DeviceManager.get_device(dev_id)

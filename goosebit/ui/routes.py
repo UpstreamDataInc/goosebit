@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.security import SecurityScopes
 
 from goosebit.auth import (
+    can_view_settings,
     check_permissions,
     get_current_user,
     redirect_if_unauthenticated,
@@ -24,6 +25,26 @@ router.include_router(bff.router)  # type: ignore[attr-defined]
 logger = logging.getLogger(__name__)
 
 
+def redirect_to_available_page(connection: HTTPConnection, user: User) -> None:
+    logger.warning("%s does not have sufficient permissions", user.username)
+    for item in nav.items:
+        allowed = (
+            can_view_settings(user.permissions)
+            if item.function == settings_ui.__name__
+            else check_permissions(item.permissions, user.permissions)
+        )
+        if allowed:
+            raise HTTPException(
+                status_code=302,
+                headers={"location": str(connection.url_for(item.function))},
+            )
+    raise HTTPException(
+        status_code=403,
+        detail="Not enough permissions",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 def validate_user_permissions_with_nav_redirect(
     connection: HTTPConnection,
     security: SecurityScopes,
@@ -32,19 +53,15 @@ def validate_user_permissions_with_nav_redirect(
     if user is None or not user.enabled:
         raise HTTPException(status_code=302, headers={"location": str(connection.url_for("login_get"))})
     if not check_permissions(security.scopes, user.permissions):
-        logger.warning(f"{user.username} does not have sufficient permissions")
-        for item in nav.items:
-            if check_permissions(item.permissions, user.permissions):
-                raise HTTPException(
-                    status_code=302,
-                    headers={"location": str(connection.url_for(item.function))},
-                )
-        raise HTTPException(
-            status_code=403,
-            detail="Not enough permissions",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        redirect_to_available_page(connection, user)
     return connection
+
+
+def validate_settings_permissions_with_nav_redirect(
+    connection: HTTPConnection, user: User = Depends(redirect_if_unauthenticated)
+) -> None:
+    if not can_view_settings(user.permissions):
+        redirect_to_available_page(connection, user)
 
 
 @router.get("", dependencies=[Depends(redirect_if_unauthenticated)])
@@ -105,10 +122,7 @@ async def logs_ui(request: Request, dev_id: str) -> Response:
 
 @router.get(
     "/settings",
-    dependencies=[
-        Depends(redirect_if_unauthenticated),
-        Security(validate_user_permissions_with_nav_redirect, scopes=[GOOSEBIT_PERMISSIONS["settings"]()]),
-    ],
+    dependencies=[Security(validate_settings_permissions_with_nav_redirect)],
 )
 @nav.route("Settings", permissions=[GOOSEBIT_PERMISSIONS["settings"]()], show=False)
 async def settings_ui(request: Request) -> Response:

@@ -73,10 +73,15 @@ SETTINGS_USERS_PERMISSIONS = Permission(
     description="Access to user control",
     sub_permissions=[READ_PERMISSION.model_copy(), WRITE_PERMISSION.model_copy(), DELETE_PERMISSION.model_copy()],
 )
+SETTINGS_API_KEYS_PERMISSIONS = Permission(
+    name="api_keys",
+    description="Access to API key management",
+    sub_permissions=[READ_PERMISSION.model_copy(), WRITE_PERMISSION.model_copy(), DELETE_PERMISSION.model_copy()],
+)
 SETTING_PERMISSIONS = Permission(
     name="settings",
     description="Access to settings",
-    sub_permissions=[SETTINGS_USERS_PERMISSIONS],
+    sub_permissions=[SETTINGS_USERS_PERMISSIONS, SETTINGS_API_KEYS_PERMISSIONS],
 )
 
 GOOSEBIT_PERMISSIONS = Permission(
@@ -114,6 +119,9 @@ def is_known_permission(permission: str) -> bool:
     if name == "*":
         return True
     known = _permission_values(HANDLER.permissions)
-    if name.endswith(".*"):
-        name = name[:-2]
-    return name in known
+    parts = name.removesuffix(".*").split(".")
+    for value in known:
+        scope = value.split(".")
+        if len(parts) == len(scope) and all(part == "*" or part == segment for part, segment in zip(parts, scope)):
+            return True
+    return False

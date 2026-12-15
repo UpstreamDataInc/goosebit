@@ -1,37 +1,160 @@
 {% extends "nav.html.jinja" %}
 {% block content %}
     <style>
+        .settings-tabs {
+            --bs-nav-link-color: var(--bs-emphasis-color);
+            --bs-nav-link-hover-color: var(--bs-emphasis-color);
+        }
+
         input[type="checkbox"].ignore-validation:valid,
         input[type="checkbox"].ignore-validation:invalid {
             border-color: var(--bs-border-color);
         }
+
+        .modal-footer [role="alert"] {
+            max-height: 20vh;
+        }
     </style>
+    {% set show_users = compare_permissions(["goosebit.settings.users.read"], request.user.permissions) %}
+    {% set can_write_users = compare_permissions(["goosebit.settings.users.write"], request.user.permissions) %}
+    {% set can_delete_users = compare_permissions(["goosebit.settings.users.delete"], request.user.permissions) %}
+    {% set show_api_keys = compare_permissions(["goosebit.settings.api_keys.read"], request.user.permissions) %}
     <div class="container-fluid">
-        <ul class="nav nav-underline nav-fill my-2">
-            <li class="nav-item" role="presentation">
-                <button class="nav-link active"
-                        id="settings-users-tab"
-                        data-bs-toggle="tab"
-                        data-bs-target="#settings-users-panel"
-                        type="button"
-                        role="tab">Users</button>
-            </li>
+        <ul class="nav nav-underline nav-fill my-2 settings-tabs">
+            {% if show_users %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active"
+                            id="settings-users-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#settings-users-panel"
+                            type="button"
+                            role="tab"
+                            aria-controls="settings-users-panel"
+                            aria-selected="true">Users</button>
+                </li>
+            {% endif %}
+            {% if show_api_keys %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link{% if not show_users %} active{% endif %}"
+                            id="settings-api-keys-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#settings-api-keys-panel"
+                            type="button"
+                            role="tab"
+                            aria-controls="settings-api-keys-panel"
+                            aria-selected="{{ 'false' if show_users else 'true' }}">API Keys</button>
+                </li>
+            {% endif %}
         </ul>
         <div class="tab-content mb-2">
-            <div class="tab-pane fade show active"
-                 id="settings-users-panel"
-                 role="tabpanel">
-                <table id="users-table" class="table table-hover">
-                </table>
-            </div>
+            {% if show_users %}
+                <div class="tab-pane fade show active"
+                     id="settings-users-panel"
+                     aria-labelledby="settings-users-tab"
+                     role="tabpanel"
+                     data-can-delete="{{ 'true' if can_delete_users else 'false' }}">
+                    <table id="users-table" class="table table-hover">
+                    </table>
+                </div>
+            {% endif %}
+            {% if show_api_keys %}
+                {% set can_write = compare_permissions(["goosebit.settings.api_keys.write"], request.user.permissions) %}
+                {% set can_delete = compare_permissions(["goosebit.settings.api_keys.delete"], request.user.permissions) %}
+                <div class="tab-pane fade{% if not show_users %} show active{% endif %}"
+                     id="settings-api-keys-panel"
+                     role="tabpanel"
+                     aria-labelledby="settings-api-keys-tab"
+                     data-can-write="{{ 'true' if can_write else 'false' }}"
+                     data-can-delete="{{ 'true' if can_delete else 'false' }}">
+                    <table id="api-keys-table" class="table table-hover">
+                    </table>
+                    <p id="api-keys-status" role="status" class="text-body-secondary">Loading API keys…</p>
+                    {% if can_write %}
+                        <div class="modal fade"
+                             id="api-key-editor"
+                             aria-labelledby="api-key-editor-title"
+                             tabindex="-1">
+                            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+                                <form class="modal-content" id="api-key-form">
+                                    <div class="modal-header">
+                                        <h2 class="modal-title fs-5" id="api-key-editor-title">Create API Key</h2>
+                                        <button type="button"
+                                                class="btn-close"
+                                                data-bs-dismiss="modal"
+                                                aria-label="Close"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <div class="mb-3">
+                                            <label class="form-label" for="api-key-name">Name</label>
+                                            <input class="form-control"
+                                                   type="text"
+                                                   id="api-key-name"
+                                                   maxlength="255"
+                                                   required>
+                                        </div>
+                                        <fieldset>
+                                            <legend class="fs-6">Permissions</legend>
+                                            <div id="api-key-permissions"></div>
+                                        </fieldset>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <p class="text-danger w-100 text-break overflow-auto"
+                                           role="alert"
+                                           id="api-key-form-error"
+                                           hidden></p>
+                                        <button type="submit"
+                                                id="api-key-save"
+                                                class="btn btn-outline-light w-100">Create API key</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="modal fade"
+                             id="api-key-secret-modal"
+                             aria-labelledby="api-key-secret-title"
+                             tabindex="-1">
+                            <div class="modal-dialog modal-dialog-centered modal-lg">
+                                <div class="modal-content">
+                                    <div class="modal-header">
+                                        <h2 class="modal-title fs-5" id="api-key-secret-title">API Key Created</h2>
+                                        <button type="button"
+                                                class="btn-close"
+                                                data-bs-dismiss="modal"
+                                                aria-label="Close"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <p class="fw-semibold text-break" id="api-key-created-label"></p>
+                                        <p>Copy this key now. It’s only shown once.</p>
+                                        <label class="visually-hidden" for="api-key-secret">API key</label>
+                                        <input type="text"
+                                               class="form-control font-monospace"
+                                               id="api-key-secret"
+                                               readonly>
+                                        <p class="mt-3">
+                                            Use <code>Authorization: Bearer &lt;key&gt;</code> in API requests.
+                                        </p>
+                                        <button type="button"
+                                                class="btn btn-outline-light w-100"
+                                                id="copy-api-key">Copy key</button>
+                                        <div class="form-text" role="status" id="api-key-copy-status"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            {% endif %}
         </div>
     </div>
-    {% if compare_permissions(["settings.write"], request.user.permissions) %}
-        <div class="modal modal-lg fade" id="create-user-modal">
+    {% if show_users and can_write_users %}
+        <div class="modal modal-lg fade"
+             id="create-user-modal"
+             aria-labelledby="create-user-title"
+             tabindex="-1">
             <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered modal-xl">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title">Create User</h5>
+                        <h2 class="modal-title fs-5" id="create-user-title">Create User</h2>
                         <button type="button"
                                 class="btn-close"
                                 data-bs-dismiss="modal"
@@ -72,23 +195,42 @@
                 </div>
             </div>
         </div>
-    {% else %}
-        <div class="modal modal-lg fade" id="upload-modal">
-            <div class="modal-dialog modal-dialog-centered modal-xl">
-                <div class="modal-content">
+        <div class="modal fade"
+             id="edit-user-modal"
+             aria-labelledby="edit-user-title"
+             tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+                <form class="modal-content" id="edit-user-form">
                     <div class="modal-header">
-                        Unavailable
+                        <h2 class="modal-title fs-5" id="edit-user-title">Edit User</h2>
                         <button type="button"
                                 class="btn-close"
                                 data-bs-dismiss="modal"
                                 aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
-                        <div class="alert alert-warning m-0" role="alert">You do not have permission to add users.</div>
+                        <div class="mb-3">
+                            <label class="form-label" for="edit-user-username">Username</label>
+                            <input class="form-control" type="text" id="edit-user-username" readonly>
+                        </div>
+                        <fieldset>
+                            <legend class="fs-6">Permissions</legend>
+                            <div id="edit-user-permissions"></div>
+                        </fieldset>
                     </div>
-                </div>
+                    <div class="modal-footer">
+                        <p class="text-danger w-100 text-break overflow-auto"
+                           id="edit-user-error"
+                           role="alert"
+                           hidden></p>
+                        <button type="submit"
+                                class="btn btn-outline-light w-100"
+                                id="edit-user-save">Save changes</button>
+                    </div>
+                </form>
             </div>
         </div>
     {% endif %}
     <script src="{{ url_for('static', path='js/settings.js') }}"></script>
+    {% if show_api_keys %}<script src="{{ url_for('static', path='js/settings-api-keys.js') }}"></script>{% endif %}
 {% endblock content %}

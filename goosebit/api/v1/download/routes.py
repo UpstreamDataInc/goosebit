@@ -3,17 +3,15 @@ from fastapi.requests import Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
 from goosebit.auth import validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.auth.permissions import SOFTWARE_PERMISSIONS
 from goosebit.db.models import Software
 from goosebit.storage import storage
 
 router = APIRouter(prefix="/download", tags=["download"])
+read_access = Security(validate_user_permissions, scopes=[SOFTWARE_PERMISSIONS["read"]()])
 
 
-@router.get(
-    "/{file_id}",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
-)
+@router.get("/{file_id}", dependencies=[read_access])
 async def download_file(_: Request, file_id: int) -> Response:
     software = await Software.get_or_none(id=file_id)
     if software is None:

@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Security
+from fastapi import APIRouter, Depends
 from tortoise.expressions import Q
 
+from goosebit.api.v1.settings.permissions import Principal, validate_grant
 from goosebit.api.v1.settings.users import routes
-from goosebit.auth import validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.api.v1.settings.users.requests import (
+    UserPatchRequest,
+    UserPermissionsPatchRequest,
+)
 from goosebit.db.models import User
+from goosebit.schema.users import UserSchema
 from goosebit.ui.bff.common.columns import SettingsUsersColumns
 from goosebit.ui.bff.common.requests import DataTableRequest
 from goosebit.ui.bff.common.responses import DTColumns
@@ -20,7 +24,7 @@ router = APIRouter(prefix="/users")
 
 @router.get(
     "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["read"]()])],
+    dependencies=[routes.read_access],
 )
 async def settings_users_get(
     dt_query: Annotated[DataTableRequest, Depends(parse_datatables_query)],
@@ -39,7 +43,7 @@ async def settings_users_get(
 @router.api_route(
     "",
     methods=["QUERY"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["read"]()])],
+    dependencies=[routes.read_access],
 )
 async def settings_users_query(dt_query: DataTableRequest) -> BFFSettingsUsersResponse:
     return await settings_users_get(dt_query)
@@ -49,7 +53,7 @@ router.add_api_route(
     "",
     routes.settings_users_put,
     methods=["PUT"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["write"]()])],
+    dependencies=[routes.write_access],
     name="bff_settings_users_put",
 )
 
@@ -57,7 +61,7 @@ router.add_api_route(
     "",
     routes.settings_users_delete,
     methods=["DELETE"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["delete"]()])],
+    dependencies=[routes.delete_access],
     name="bff_settings_users_delete",
 )
 
@@ -65,14 +69,33 @@ router.add_api_route(
     "",
     routes.settings_users_patch,
     methods=["PATCH"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["write"]()])],
+    dependencies=[routes.write_access],
     name="bff_settings_users_patch",
 )
 
 
+def validate_permissions_patch(
+    config: UserPermissionsPatchRequest, principal: Principal
+) -> UserPermissionsPatchRequest:
+    validate_grant(principal, config.permissions)
+    return config
+
+
+@router.patch(
+    "/permissions",
+    dependencies=[routes.write_access],
+    name="bff_settings_users_permissions_patch",
+)
+async def settings_users_permissions_patch(
+    config: Annotated[UserPermissionsPatchRequest, Depends(validate_permissions_patch)], principal: Principal
+) -> UserSchema:
+    patch = UserPatchRequest(permissions=config.permissions, expected_permissions=config.expected_permissions)
+    return await routes.update_user(config.username, patch, principal)
+
+
 @router.get(
     "/columns",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["settings"]["users"]["read"]()])],
+    dependencies=[routes.read_access],
     response_model_exclude_none=True,
 )
 async def settings_users_get_columns() -> DTColumns:

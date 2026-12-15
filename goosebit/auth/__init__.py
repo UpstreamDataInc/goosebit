@@ -12,8 +12,12 @@ from fastapi.security import OAuth2PasswordBearer, SecurityScopes
 from joserfc import jwt
 from joserfc.errors import JoseError
 
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
-from goosebit.db.models import User
+from goosebit.auth.permissions import (
+    GOOSEBIT_PERMISSIONS,
+    SETTINGS_API_KEYS_PERMISSIONS,
+    SETTINGS_USERS_PERMISSIONS,
+)
+from goosebit.db.models import APIKey, User
 from goosebit.settings import PWD_CXT, config  # type: ignore[attr-defined]
 from goosebit.users import UserManager
 
@@ -117,24 +121,27 @@ async def get_current_user(
     session_token: Annotated[str | None, Depends(session_auth)] = None,
     oauth2_token: Annotated[str | None, Depends(oauth2_auth)] = None,
 ) -> User | None:
-    session_user = await get_user_from_token(session_token)
-    oauth2_user = await get_user_from_token(oauth2_token)
-    user = session_user or oauth2_user
-    return user
+    return await get_user_from_token(session_token) or await get_user_from_token(oauth2_token)
 
 
 async def get_user_from_request(request: Request) -> User | None:
-    token = await session_auth(request) or await oauth2_auth(request)
-    return await get_user_from_token(token)
+    return await get_current_user(await session_auth(request), await oauth2_auth(request))
 
 
-def can_read_device_tokens(user: User | None) -> bool:
+def can_read_device_tokens(user: User | APIKey | None) -> bool:
     return user is not None and check_permissions([GOOSEBIT_PERMISSIONS["device"]["token"]()], user.permissions)
 
 
+def can_view_settings(permissions: Iterable[str]) -> bool:
+    return any(
+        check_permissions([section["read"]()], permissions)
+        for section in (SETTINGS_USERS_PERMISSIONS, SETTINGS_API_KEYS_PERMISSIONS)
+    )
+
+
 async def redirect_if_unauthenticated(
-    connection: HTTPConnection, user: Annotated[User, Depends(get_current_user)]
-) -> None:
+    connection: HTTPConnection, user: Annotated[User | None, Depends(get_current_user)]
+) -> User:
     if user is None:
         raise HTTPException(
             status_code=302,
@@ -147,6 +154,7 @@ async def redirect_if_unauthenticated(
             headers={"location": str(connection.url_for("login_get"))},
             detail="Disabled user",
         )
+    return user
 
 
 async def redirect_if_authenticated(
@@ -177,7 +185,12 @@ async def redirect_if_users_exist(connection: HTTPConnection) -> None:
         )
 
 
-async def validate_current_user(user: Annotated[User, Depends(get_current_user)]) -> User:
+async def validate_current_user(
+    request: Request, user: Annotated[User | None, Depends(get_current_user)]
+) -> User | APIKey:
+    api_key = getattr(request.state, "api_key", None)
+    if isinstance(api_key, APIKey):
+        return api_key
     if user is None:
         raise HTTPException(
             status_code=401,
@@ -196,10 +209,11 @@ async def validate_current_user(user: Annotated[User, Depends(get_current_user)]
 def validate_user_permissions(
     connection: HTTPConnection,
     security: SecurityScopes,
-    user: User = Depends(validate_current_user),
+    user: User | APIKey = Depends(validate_current_user),
 ) -> HTTPConnection:
     if not check_permissions(security.scopes, user.permissions):
-        logger.warning(f"{user.username} does not have sufficient permissions")
+        principal = f"API key {user.id}" if isinstance(user, APIKey) else user.username
+        logger.warning("%s does not have sufficient permissions", principal)
         raise HTTPException(
             status_code=403,
             detail="Not enough permissions",
@@ -248,6 +262,12 @@ def can_grant_permissions(granter_permissions: Iterable[str], permissions: Itera
         if not check_permissions([permission], granter_permissions):
             return False
         for denial in granter_denials:
-            if _check_permission(denial, permission) and denial not in granted_denials:
+            if denial in granted_denials:
+                continue
+            # Rules use matching prefixes, so any shared prefix must honor the granter's denial.
+            if all(
+                allowed == denied or "*" in (allowed, denied)
+                for allowed, denied in zip(permission.split("."), denial.split("."))
+            ):
                 return False
     return True

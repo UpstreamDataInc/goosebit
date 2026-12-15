@@ -15,12 +15,13 @@ async def create_initial_user(username: str, hashed_pwd: str) -> User:
 
 class UserManager:
     @staticmethod
+    async def invalidate_user(username: str) -> None:
+        await caches.get("default").delete(username)
+
+    @staticmethod
     async def save_user(user: User, update_fields: list[str]) -> None:
         await user.save(update_fields=update_fields)
-
-        # only update cache after a successful database save
-        result = await caches.get("default").set(user.username, user, ttl=600)
-        assert result, "user being cached"
+        await UserManager.invalidate_user(user.username)
 
     @staticmethod
     async def update_enabled(user: User, enabled: bool) -> None:
@@ -38,7 +39,7 @@ class UserManager:
                 },
             )
         )[0]
-        users_count.set(await User.all().count())
+        await cls.refresh_count()
         return user  # type: ignore[no-any-return]
 
     @staticmethod
@@ -55,9 +56,13 @@ class UserManager:
 
         return user  # type: ignore[no-any-return]
 
-    @staticmethod
-    async def delete_users(usernames: list[str]) -> None:
+    @classmethod
+    async def delete_users(cls, usernames: list[str]) -> None:
         await User.filter(username__in=usernames).delete()
         for username in usernames:
-            await caches.get("default").delete(username)
+            await cls.invalidate_user(username)
+        await cls.refresh_count()
+
+    @staticmethod
+    async def refresh_count() -> None:
         users_count.set(await User.all().count())

@@ -6,13 +6,11 @@ import uuid
 from typing import Annotated
 
 from anyio import Path, open_file
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Security, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi.requests import Request
 from tortoise.expressions import Q
 
 from goosebit.api.v1.software import routes
-from goosebit.auth import validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.db.models import Hardware, Rollout, Software
 from goosebit.settings import config
 from goosebit.storage import storage
@@ -34,10 +32,7 @@ UPLOAD_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 UPLOAD_MAX_IDLE = 60 * 60
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
-)
+@router.get("", dependencies=[routes.read_access])
 async def software_get(
     dt_query: Annotated[DataTableRequest, Depends(parse_datatables_query)],
     ids: list[str] = Query(default=None),
@@ -60,16 +55,13 @@ async def software_get(
 @router.api_route(
     "",
     methods=["QUERY"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
+    dependencies=[routes.read_access],
 )
 async def software_query(dt_query: DataTableRequest, ids: list[str] = Query(default=None)) -> BFFSoftwareResponse:
     return await software_get(dt_query, ids)
 
 
-@router.post(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
-)
+@router.post("", dependencies=[routes.read_access])
 async def software_post(dt_query: DataTableRequest) -> BFFSoftwareResponse:
     def search_filter(search_value: str) -> Q:
         return Q(uri__icontains=search_value) | Q(version__icontains=search_value)
@@ -83,15 +75,12 @@ router.add_api_route(
     "",
     routes.software_delete,
     methods=["DELETE"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["delete"]()])],
+    dependencies=[routes.delete_access],
     name="bff_software_delete",
 )
 
 
-@router.put(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["write"]()])],
-)
+@router.put("", dependencies=[routes.write_access])
 async def put_update(
     request: Request,
     url: str = Form(default=None),
@@ -175,7 +164,7 @@ async def _remove_stale_uploads(temp_dir: Path) -> None:
 
 @router.get(
     "/columns",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["software"]["read"]()])],
+    dependencies=[routes.read_access],
     response_model_exclude_none=True,
 )
 async def devices_get_columns() -> DTColumns:

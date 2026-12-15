@@ -100,7 +100,7 @@
                         {% endfor %}
                     </div>
                     <div class="navbar-nav d-flex flex-fill justify-content-end">
-                        {% if compare_permissions("goosebit.settings", request.user.permissions) %}
+                        {% if can_view_settings(request.user.permissions) %}
                             <a class="nav-link ps-3 me-2 border-start"
                                href="{{ request.url_for('settings_ui') }}">Settings<i class="bi bi-gear ps-2"></i></a>
                         {% endif %}

@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Security
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.requests import Request
 from tortoise.expressions import Q
 
 from goosebit.api.responses import StatusResponse
 from goosebit.api.v1.devices import routes
-from goosebit.auth import can_read_device_tokens, validate_user_permissions
-from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
+from goosebit.auth import can_read_device_tokens
 from goosebit.db.models import Device, Software, UpdateModeEnum
 from goosebit.device_manager import DeviceManager, get_device
 from goosebit.schema.devices import hide_auth_tokens
@@ -26,10 +25,7 @@ router = APIRouter(prefix="/devices")
 router.include_router(device.router)  # type: ignore[attr-defined]
 
 
-@router.get(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
-)
+@router.get("", dependencies=[routes.read_access])
 async def devices_get(
     request: Request, dt_query: Annotated[DataTableRequest, Depends(parse_datatables_query)]
 ) -> BFFDeviceResponse:
@@ -39,12 +35,9 @@ async def devices_get(
 @router.api_route(
     "",
     methods=["QUERY"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
+    dependencies=[routes.read_access],
 )
-@router.post(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
-)
+@router.post("", dependencies=[routes.read_access])
 async def devices_post(request: Request, dt_query: DataTableRequest) -> BFFDeviceResponse:
     def search_filter(search_value: str) -> Q:
         return (
@@ -68,10 +61,7 @@ async def devices_post(request: Request, dt_query: DataTableRequest) -> BFFDevic
     return response
 
 
-@router.patch(
-    "",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["write"]()])],
-)
+@router.patch("", dependencies=[routes.write_access])
 async def devices_patch(_: Request, config: DevicesPatchRequest) -> StatusResponse:
     for dev_id in config.devices:
         if await Device.get_or_none(id=dev_id) is None:
@@ -102,14 +92,14 @@ router.add_api_route(
     "",
     routes.devices_delete,
     methods=["DELETE"],
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["delete"]()])],
+    dependencies=[routes.delete_access],
     name="bff_devices_delete",
 )
 
 
 @router.get(
     "/columns",
-    dependencies=[Security(validate_user_permissions, scopes=[GOOSEBIT_PERMISSIONS["device"]["read"]()])],
+    dependencies=[routes.read_access],
     response_model_exclude_none=True,
 )
 async def devices_get_columns(request: Request) -> DTColumns:

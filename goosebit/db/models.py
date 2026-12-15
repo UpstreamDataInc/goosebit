@@ -201,3 +201,15 @@ class User(Model):  # type: ignore[misc]
     hashed_pwd = fields.CharField(max_length=255, null=False)
     permissions: fields.JSONField[list[str]] = fields.JSONField(default=[])
     enabled = fields.BooleanField(default=True)
+
+
+class APIKey(Model):  # type: ignore[misc]
+    id = fields.IntField(primary_key=True)
+    name = fields.CharField(max_length=255)
+    secret_hash = fields.CharField(max_length=64, unique=True)
+    permissions: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    enabled = fields.BooleanField(default=True)
+    last_used_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "api_key"
