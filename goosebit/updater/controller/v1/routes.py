@@ -153,6 +153,7 @@ async def deployment_base(
 async def deployment_feedback(
     _: Request, data: FeedbackSchema, action_id: int, device: Device = Depends(get_device)
 ) -> dict[str, str]:
+    previous_state = device.last_state
     if data.status.execution == FeedbackStatusExecutionState.PROCEEDING:
         if device and device.last_state != UpdateStateEnum.RUNNING:
             software = await Software.get_or_none(id=action_id)
@@ -173,7 +174,7 @@ async def deployment_feedback(
             await DeviceManager.update_device_state(device, UpdateStateEnum.FINISHED)
 
             rollout = await DeviceManager.get_rollout(device)
-            if rollout:
+            if rollout and previous_state != UpdateStateEnum.FINISHED:  # repeated feedback counts once
                 if rollout.software == reported_software:
                     rollout.success_count += 1
                     await rollout.save()
@@ -194,7 +195,7 @@ async def deployment_feedback(
             await DeviceManager.update_device_state(device, UpdateStateEnum.ERROR)
 
             rollout = await DeviceManager.get_rollout(device)
-            if rollout:
+            if rollout and previous_state != UpdateStateEnum.ERROR:
                 if rollout.software == reported_software:
                     rollout.failure_count += 1
                     await rollout.save()
