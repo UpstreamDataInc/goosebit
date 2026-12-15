@@ -171,6 +171,12 @@ Devices can be pinned to their current software version, preventing any updates 
 
 While updates are in progress, gooseBit captures real-time logs, which are accessible through the device repository.
 
+### Audit Log
+
+Changes made by users through the UI or the API (to devices, software, rollouts and users) are recorded in the audit log, together with the time and the user who made them. Devices add their own events: their registration, changes of the hardware or software version they report, and the progress of their updates.
+
+Users with the `goosebit.audit.read` permission find the log on the Audit page. The history of a single device can be opened from the device list. The log is also available through the API (`GET /api/v1/audit`).
+
 ## Development with Poetry
 
 ### Initial Setup

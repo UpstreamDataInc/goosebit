@@ -11,6 +11,7 @@ from fastapi.requests import Request
 from tortoise.expressions import Q
 
 from goosebit.api.v1.software import routes
+from goosebit.audit import audit_software
 from goosebit.db.models import Hardware, Rollout, Software
 from goosebit.settings import config
 from goosebit.storage import storage
@@ -99,10 +100,12 @@ async def put_update(
             rollout_count = await Rollout.filter(software=software).count()
             if rollout_count == 0:
                 await software.delete()
+                await audit_software(request.user, "software.delete", software)
             else:
                 raise HTTPException(409, "Software with same URL already exists and is referenced by rollout")
 
-        await create_software_update(url, None, update_timeout)
+        software = await create_software_update(url, None, update_timeout)
+        await audit_software(request.user, "software.upload", software)
     else:
         # local file, uploaded in chunks; each upload gets its own temporary file
         temp_dir = Path(await storage.get_temp_dir())
@@ -138,7 +141,8 @@ async def put_update(
         if done:
             try:
                 absolute = await file_path.absolute()
-                await create_software_update(absolute.as_uri(), temp_file, update_timeout)
+                software = await create_software_update(absolute.as_uri(), temp_file, update_timeout)
+                await audit_software(request.user, "software.upload", software)
             finally:
                 await temp_file.unlink(missing_ok=True)
 

@@ -134,6 +134,20 @@ document.addEventListener("DOMContentLoaded", async () => {
                         className: "buttons-logs",
                         titleAttr: "View Log",
                     },
+                    // the Audit link in the navigation is only there for users who may read the audit log
+                    ...(document.querySelector('a.nav-link[href$="/ui/audit"]')
+                        ? [
+                              {
+                                  text: '<i class="bi bi-clock-history"></i>',
+                                  action: () => {
+                                      const selectedDevice = dataTable.rows({ selected: true }).data().toArray()[0];
+                                      window.location.href = `/ui/audit?device=${encodeURIComponent(selectedDevice.id)}`;
+                                  },
+                                  className: "buttons-history",
+                                  titleAttr: "View History",
+                              },
+                          ]
+                        : []),
                 ],
             },
             bottom1Start: {
@@ -319,8 +333,10 @@ function updateBtnState() {
     }
     if (dataTable.rows({ selected: true }).count() === 1) {
         document.querySelector("button.buttons-logs").classList.remove("disabled");
+        document.querySelector("button.buttons-history")?.classList.remove("disabled");
     } else {
         document.querySelector("button.buttons-logs").classList.add("disabled");
+        document.querySelector("button.buttons-history")?.classList.add("disabled");
     }
 }
 

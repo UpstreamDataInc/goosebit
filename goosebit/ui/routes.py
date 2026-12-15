@@ -121,6 +121,18 @@ async def rollouts_ui(request: Request) -> Response:
 
 
 @router.get(
+    "/audit",
+    dependencies=[
+        Depends(redirect_if_unauthenticated),
+        Security(validate_user_permissions_with_nav_redirect, scopes=[GOOSEBIT_PERMISSIONS["audit"]["read"]()]),
+    ],
+)
+@nav.route("Audit", permissions=[GOOSEBIT_PERMISSIONS["audit"]["read"]()])
+async def audit_ui(request: Request) -> Response:
+    return templates.TemplateResponse(request, "audit.html.jinja", context={"title": "Audit"})
+
+
+@router.get(
     "/logs/{dev_id}",
     dependencies=[
         Depends(redirect_if_unauthenticated),

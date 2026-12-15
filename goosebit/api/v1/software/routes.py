@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Security, UploadFile
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
+from goosebit.audit import audit_software
 from goosebit.auth import validate_user_permissions
 from goosebit.auth.permissions import SOFTWARE_PERMISSIONS
 from goosebit.db.models import Rollout, Software
@@ -39,7 +40,7 @@ async def software_get(_: Request) -> SoftwareResponse:
 
 
 @router.delete("", dependencies=[delete_access])
-async def software_delete(_: Request, delete_req: SoftwareDeleteRequest) -> StatusResponse:
+async def software_delete(request: Request, delete_req: SoftwareDeleteRequest) -> StatusResponse:
     success = False
     for software_id in delete_req.software_ids:
         software = await Software.get_or_none(id=software_id)
@@ -58,13 +59,14 @@ async def software_delete(_: Request, delete_req: SoftwareDeleteRequest) -> Stat
                 pass
 
         await software.delete()
+        await audit_software(request.user, "software.delete", software)
         success = True
     return StatusResponse(success=success)
 
 
 @router.put("", dependencies=[write_access])
 async def put_update(
-    _: Request,
+    request: Request,
     file: UploadFile | None = File(None),
     url: str | None = Form(None),
     update_timeout: int | None = Form(None, ge=1),
@@ -77,6 +79,7 @@ async def put_update(
             rollout_count = await Rollout.filter(software=software).count()
             if rollout_count == 0:
                 await software.delete()
+                await audit_software(request.user, "software.delete", software)
             else:
                 raise HTTPException(409, "Software with same URL already exists and is referenced by rollout")
 
@@ -101,4 +104,5 @@ async def put_update(
     else:
         raise HTTPException(422)
 
+    await audit_software(request.user, "software.upload", software)
     return {"id": software.id}

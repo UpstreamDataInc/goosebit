@@ -1,0 +1,19 @@
+{% extends "nav.html.jinja" %}
+{% block content %}
+    <div class="container-fluid">
+        <div class="row px-2 pt-2 d-none" id="audit-device-filter">
+            <div class="col">
+                <a class="btn btn-sm btn-outline-light"
+                   href="{{ request.url_for('audit_ui') }}"
+                   title="Show all devices">Device <span id="audit-device"></span><i class="bi bi-x ps-1"></i></a>
+            </div>
+        </div>
+        <div class="row p-2 d-flex justify-content-center">
+            <div class="col">
+                <table id="audit-table" class="table table-hover">
+                </table>
+            </div>
+        </div>
+    </div>
+    <script src="{{ url_for('static', path='js/audit.js') }}"></script>
+{% endblock content %}
