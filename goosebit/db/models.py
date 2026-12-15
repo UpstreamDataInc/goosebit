@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from enum import IntEnum
-from typing import Any, Self, cast
+from typing import Self, cast
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
 from anyio import Path
 from tortoise import Model, fields
 from tortoise.exceptions import ValidationError
+from tortoise.signals import post_delete, pre_save
 
 from goosebit.api.telemetry.metrics import devices_count
 from goosebit.settings import config
@@ -82,35 +83,28 @@ class Device(Model):  # type: ignore[misc]
     auth_token = fields.CharField(max_length=32, null=True)
     tags = fields.ManyToManyField("models.Tag", related_name="devices", through="device_tags")
 
-    async def save(self, *args: Any, **kwargs: Any) -> None:
-        # ensure if using rollout that feed is set
-        if self.update_mode == UpdateModeEnum.ROLLOUT:
-            if self.feed is None:
-                raise ValidationError("Feed must be set in order to use rollout.")
-        # Check if the software is compatible with the hardware before saving
-        if self.assigned_software and self.hardware:
-            # Check if the assigned software is compatible with the hardware
-            await self.fetch_related("assigned_software", "hardware")
-            is_compatible = await self.assigned_software.compatibility.filter(id=self.hardware.id).exists()
-            if not is_compatible:
-                raise ValidationError("The assigned software is not compatible with the device's hardware.")
 
-        is_new = self._saved_in_db is False
-        await super().save(*args, **kwargs)
-        if is_new:
-            await self.notify_created()
-
-    async def delete(self, *args: Any, **kwargs: Any) -> None:
-        await super().delete(*args, **kwargs)
-        await self.notify_deleted()
-
-    @staticmethod
-    async def notify_created() -> None:
+@pre_save(Device)  # type: ignore[untyped-decorator]
+async def device_pre_save(sender: type[Device], instance: Device, using_db: bool, update_fields: list[str]) -> None:
+    # ensure if using rollout that feed is set
+    if instance.update_mode == UpdateModeEnum.ROLLOUT:
+        if instance.feed is None:
+            raise ValidationError("Feed must be set in order to use rollout.")
+    # Check if the software is compatible with the hardware before saving
+    if instance.assigned_software and instance.hardware:
+        # Check if the assigned software is compatible with the hardware
+        await instance.fetch_related("assigned_software", "hardware")
+        is_compatible = await instance.assigned_software.compatibility.filter(id=instance.hardware.id).exists()
+        if not is_compatible:
+            raise ValidationError("The assigned software is not compatible with the device's hardware.")
+    is_new = instance._saved_in_db is False
+    if is_new:
         devices_count.set(await Device.all().count())
 
-    @staticmethod
-    async def notify_deleted() -> None:
-        devices_count.set(await Device.all().count())
+
+@post_delete(Device)  # type: ignore[untyped-decorator]
+async def device_post_delete(sender: type[Device], instance: Device, using_db: bool, update_fields: list[str]) -> None:
+    devices_count.set(await Device.all().count())
 
 
 class Rollout(Model):  # type: ignore[misc]
