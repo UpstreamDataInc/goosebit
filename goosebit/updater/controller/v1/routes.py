@@ -10,6 +10,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
+from goosebit.audit import change, device_config, device_config_events, device_event
 from goosebit.db.models import Device, Software, UpdateStateEnum
 from goosebit.device_manager import DeviceManager, HandlingType, get_device
 from goosebit.settings import config
@@ -110,7 +111,9 @@ async def polling(request: Request, device: Device = Depends(get_device)) -> dic
 
 @router.put("/{dev_id}/configData")
 async def config_data(_: Request, cfg: ConfigDataSchema, device: Device = Depends(get_device)) -> dict[str, bool | str]:
+    before = device_config(device)
     await DeviceManager.update_config_data(device, **cfg.data)
+    await device_config_events(device, before)
     logger.info(f"Updating config data, device={device.id}")
     return {"success": True, "message": "Updated swupdate data."}
 
@@ -149,16 +152,23 @@ async def deployment_base(
     return None
 
 
+async def _version(action_id: int) -> str | None:
+    software = await Software.get_or_none(id=action_id)
+    return software.version if software else None
+
+
 @router.post("/{dev_id}/deploymentBase/{action_id}/feedback")
 async def deployment_feedback(
     _: Request, data: FeedbackSchema, action_id: int, device: Device = Depends(get_device)
 ) -> dict[str, str]:
-    previous_state = device.last_state
+    previous_state = device.last_state  # audit events are logged once per state change
     if data.status.execution == FeedbackStatusExecutionState.PROCEEDING:
         if device and device.last_state != UpdateStateEnum.RUNNING:
             software = await Software.get_or_none(id=action_id)
             await DeviceManager.deployment_action_start(device, software)
             await DeviceManager.update_device_state(device, UpdateStateEnum.RUNNING)
+            if previous_state != device.last_state:
+                await device_event(device, "device.update_started", await _version(action_id))
 
         logger.debug(f"Installation in progress, device={device.id}")
 
@@ -185,10 +195,14 @@ async def deployment_feedback(
                         # noqa: E501
                     )
 
+            old_version = device.sw_version
             if reported_software:
                 await DeviceManager.update_sw_version(device, reported_software.version)
 
             software_version = reported_software.version if reported_software else None
+            if previous_state != device.last_state:
+                detail = change(old_version, software_version) if software_version else None
+                await device_event(device, "device.update_finished", detail)
             logger.debug(f"Installation successful, software={software_version}, device={device.id}")
 
         elif data.status.result.finished == FeedbackStatusResultFinished.FAILURE:
@@ -207,6 +221,8 @@ async def deployment_feedback(
                     )
 
             software_version = reported_software.version if reported_software else None
+            if previous_state != device.last_state:
+                await device_event(device, "device.update_failed", software_version)
             logger.debug(f"Installation failed, software={software_version}, device={device.id}")
     else:
         logging.error(f"Device reported unhandled execution state, state={data.status.execution}, device={device.id}")
@@ -231,6 +247,7 @@ async def cancel_action(_: Request, action_id: int, device: Device = Depends(get
 async def cancel_action_feedback(
     _: Request, data: FeedbackSchema, action_id: int, device: Device = Depends(get_device)
 ) -> dict[str, str]:
+    previous_state = device.last_state
     if device.last_state not in (UpdateStateEnum.RESERVED, UpdateStateEnum.RUNNING):
         logger.warning(f"Cancellation ignored, no update in progress, device={device.id}")
     elif data.status.execution == FeedbackStatusExecutionState.CLOSED and data.status.result.finished in [
@@ -238,6 +255,8 @@ async def cancel_action_feedback(
         FeedbackStatusResultFinished.NONE,
     ]:
         await DeviceManager.update_device_state(device, UpdateStateEnum.CANCELED)
+        if previous_state != device.last_state:
+            await device_event(device, "device.update_canceled")
         logger.info(f"Cancellation acknowledged, device={device.id}")
     else:
         logger.warning(

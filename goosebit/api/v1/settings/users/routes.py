@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Security
 from tortoise.transactions import in_transaction
 
 from goosebit.api.responses import StatusResponse
+from goosebit.audit import audit, audit_many, change
 from goosebit.auth import can_grant_permissions, validate_user_permissions
 from goosebit.auth.permissions import SETTINGS_USERS_PERMISSIONS
 from goosebit.db.models import APIKey, User
@@ -61,8 +62,13 @@ async def settings_users_get() -> SettingsUsersResponse:
 
 
 @router.put("", dependencies=[write_access])
-async def settings_users_put(config: Annotated[UsersPutRequest, Depends(validate_create)]) -> StatusResponse:
+async def settings_users_put(
+    config: Annotated[UsersPutRequest, Depends(validate_create)], principal: Principal
+) -> StatusResponse:
+    existed = await User.exists(username=config.username)
     await create_user(username=config.username, password=config.password, permissions=config.permissions)
+    if not existed:  # create_user leaves an existing user as it is
+        await audit(principal, "user.create", config.username, ", ".join(config.permissions))
     return StatusResponse(success=True)
 
 
@@ -70,6 +76,7 @@ async def delete_users(usernames: list[str], principal: User | APIKey, *, requir
     async with in_transaction():
         users = await get_manageable_users(usernames, principal, require_all=require_all)
         await User.filter(username__in=[user.username for user in users]).delete()
+        await audit_many(principal, "user.delete", [user.username for user in users])
     for username in set(usernames):
         await UserManager.invalidate_user(username)
     await UserManager.refresh_count()
@@ -84,8 +91,10 @@ async def settings_users_delete(config: UsersDeleteRequest, principal: Principal
 @router.patch("", dependencies=[write_access])
 async def settings_users_patch(config: UsersPatchRequest, principal: Principal) -> StatusResponse:
     async with in_transaction():
-        await get_manageable_users(config.usernames, principal)
+        users = await get_manageable_users(config.usernames, principal)
         await User.filter(username__in=config.usernames).update(enabled=config.enabled)
+        action = "user.enable" if config.enabled else "user.disable"
+        await audit_many(principal, action, [user.username for user in users if user.enabled != config.enabled])
     for username in set(config.usernames):
         await UserManager.invalidate_user(username)
     return StatusResponse(success=True)
@@ -97,8 +106,14 @@ async def update_user(username: str, config: UserPatchRequest, principal: User |
         [user] = await get_manageable_users([username], principal)
         check_expected_permissions(user.permissions, config.expected_permissions)
         if updates:
+            old_enabled, old_permissions = user.enabled, user.permissions
             user.update_from_dict(updates)
             await user.save(update_fields=list(updates))
+            if user.enabled != old_enabled:
+                await audit(principal, "user.enable" if user.enabled else "user.disable", username)
+            if user.permissions != old_permissions:
+                detail = change(", ".join(old_permissions), ", ".join(user.permissions))
+                await audit(principal, "user.permissions", username, detail)
     if updates:
         await UserManager.invalidate_user(username)
     return UserSchema.model_validate(user)

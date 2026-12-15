@@ -241,6 +241,46 @@ class SettingsAPIKeysColumns:
     )
 
 
+class AuditColumns:
+    # the only indexed column, so the only one to sort by
+    created_at = DTColumnDescription(
+        title="Time",
+        data="created_at",
+        name="created_at",
+        orderable=True,
+    )
+    source = DTColumnDescription(
+        title="Source",
+        data="source",
+        name="source",
+        searchable=True,
+    )
+    actor = DTColumnDescription(
+        title="Actor",
+        data="actor",
+        name="actor",
+        searchable=True,
+    )
+    action = DTColumnDescription(
+        title="Action",
+        data="action",
+        name="action",
+        searchable=True,
+    )
+    target = DTColumnDescription(
+        title="Target",
+        data="target",
+        name="target",
+        searchable=True,
+    )
+    detail = DTColumnDescription(
+        title="Detail",
+        data="detail",
+        name="detail",
+        searchable=True,
+    )
+
+
 def _column_descriptions(columns: type) -> list[DTColumnDescription]:
     return [value for value in vars(columns).values() if isinstance(value, DTColumnDescription)]
 

@@ -68,6 +68,11 @@ ROLLOUT_PERMISSIONS = Permission(
     description="Access to rollouts",
     sub_permissions=[READ_PERMISSION.model_copy(), WRITE_PERMISSION.model_copy(), DELETE_PERMISSION.model_copy()],
 )
+AUDIT_PERMISSIONS = Permission(
+    name="audit",
+    description="Access to the audit log",
+    sub_permissions=[READ_PERMISSION.model_copy()],
+)
 SETTINGS_USERS_PERMISSIONS = Permission(
     name="users",
     description="Access to user control",
@@ -87,7 +92,13 @@ SETTING_PERMISSIONS = Permission(
 GOOSEBIT_PERMISSIONS = Permission(
     name="goosebit",
     description="Full access to GooseBit",
-    sub_permissions=[DEVICE_PERMISSIONS, SOFTWARE_PERMISSIONS, ROLLOUT_PERMISSIONS, SETTING_PERMISSIONS],
+    sub_permissions=[
+        DEVICE_PERMISSIONS,
+        SOFTWARE_PERMISSIONS,
+        ROLLOUT_PERMISSIONS,
+        AUDIT_PERMISSIONS,
+        SETTING_PERMISSIONS,
+    ],
 )
 
 

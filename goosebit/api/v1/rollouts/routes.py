@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Security
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
+from goosebit.audit import audit, rollout_target
 from goosebit.auth import validate_user_permissions
 from goosebit.auth.permissions import ROLLOUT_PERMISSIONS
 from goosebit.db.models import Rollout, Software
@@ -22,7 +23,7 @@ async def rollouts_get(_: Request) -> RolloutsResponse:
 
 
 @router.put("", dependencies=[write_access])
-async def rollouts_put(_: Request, rollout: RolloutsPutRequest) -> RolloutsPutResponse:
+async def rollouts_put(request: Request, rollout: RolloutsPutRequest) -> RolloutsPutResponse:
     software = await Software.filter(id=rollout.software_id)
     if len(software) == 0:
         raise HTTPException(404, f"No software with ID {rollout.software_id} found")
@@ -33,16 +34,33 @@ async def rollouts_put(_: Request, rollout: RolloutsPutRequest) -> RolloutsPutRe
         max_timeouts=rollout.max_timeouts,
         paused=rollout.paused,
     )
+    await audit(
+        request.user,
+        "rollout.create",
+        rollout_target(created_rollout),
+        f"feed {rollout.feed}, software {software[0].version}{', paused' if rollout.paused else ''}",
+    )
     return RolloutsPutResponse(success=True, id=created_rollout.id)
 
 
 @router.patch("", dependencies=[write_access])
-async def rollouts_patch(_: Request, rollouts: RolloutsPatchRequest) -> StatusResponse:
+async def rollouts_patch(request: Request, rollouts: RolloutsPatchRequest) -> StatusResponse:
+    changed = await Rollout.filter(id__in=rollouts.ids, paused=not rollouts.paused)
     await Rollout.filter(id__in=rollouts.ids).update(paused=rollouts.paused)
+    for rollout in changed:
+        await audit(request.user, "rollout.pause" if rollouts.paused else "rollout.resume", rollout_target(rollout))
     return StatusResponse(success=True)
 
 
 @router.delete("", dependencies=[delete_access])
-async def rollouts_delete(_: Request, rollouts: RolloutsDeleteRequest) -> StatusResponse:
+async def rollouts_delete(request: Request, rollouts: RolloutsDeleteRequest) -> StatusResponse:
+    deleted = await Rollout.filter(id__in=rollouts.ids).prefetch_related("software")
     await Rollout.filter(id__in=rollouts.ids).delete()
+    for rollout in deleted:
+        await audit(
+            request.user,
+            "rollout.delete",
+            rollout_target(rollout),
+            f"feed {rollout.feed}, software {rollout.software.version}",
+        )
     return StatusResponse(success=True)

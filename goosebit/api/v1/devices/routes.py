@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Security
 from fastapi.requests import Request
 
 from goosebit.api.responses import StatusResponse
+from goosebit.audit import audit, audit_device, audit_many, device_snapshot
 from goosebit.auth import can_read_device_tokens, validate_user_permissions
 from goosebit.auth.permissions import DEVICE_PERMISSIONS
 from goosebit.db.models import Device, Software, UpdateModeEnum
@@ -41,19 +42,23 @@ async def set_target_software(schemas: list[DeviceSchema], devices: list[Device]
 
 
 @router.delete("", dependencies=[delete_access])
-async def devices_delete(_: Request, config: DevicesDeleteRequest) -> StatusResponse:
+async def devices_delete(request: Request, config: DevicesDeleteRequest) -> StatusResponse:
+    deleted = await Device.filter(id__in=config.devices).values_list("id", flat=True)
     await DeviceManager.delete_devices(config.devices)
+    await audit_many(request.user, "device.delete", deleted)
     return StatusResponse(success=True)
 
 
 @router.patch("", dependencies=[write_access])
-async def devices_patch(_: Request, config: DevicesPatchRequest) -> StatusResponse:
+async def devices_patch(request: Request, config: DevicesPatchRequest) -> StatusResponse:
     for dev_id in config.devices:
         if await Device.get_or_none(id=dev_id) is None:
             raise HTTPException(404, f"Device with ID {dev_id} not found")
         device = await DeviceManager.get_device(dev_id)
+        before = device_snapshot(device)
         if config.feed is not None:
             await DeviceManager.update_feed(device, config.feed)
+            await audit_device(request.user, before, device)
         if config.software is not None:
             if config.software == "rollout":
                 await DeviceManager.update_update(device, UpdateModeEnum.ROLLOUT, None)
@@ -62,23 +67,33 @@ async def devices_patch(_: Request, config: DevicesPatchRequest) -> StatusRespon
             else:
                 software = await Software.get_or_none(id=config.software)
                 await DeviceManager.update_update(device, UpdateModeEnum.ASSIGNED, software)
+            await audit_device(request.user, before, device)
         if config.pinned is not None:
             await DeviceManager.update_update(device, UpdateModeEnum.PINNED, None)
+            await audit_device(request.user, before, device)
         if config.name is not None:
             await DeviceManager.update_name(device, config.name)
+            await audit_device(request.user, before, device)
         if config.force_update is not None:
             await DeviceManager.update_force_update(device, config.force_update)
+            await audit_device(request.user, before, device)
         if config.auth_token is not None:
             await DeviceManager.update_auth_token(device, config.auth_token)
+            await audit_device(request.user, before, device)
     return StatusResponse(success=True)
 
 
 @router.put("", dependencies=[write_access])
-async def devices_put(_: Request, config: DevicesPutRequest) -> StatusResponse:
+async def devices_put(request: Request, config: DevicesPutRequest) -> StatusResponse:
     for dev_id in config.devices:
+        created = not await Device.exists(id=dev_id)
         device = await DeviceManager.get_device(dev_id)
+        if created:
+            await audit(request.user, "device.create", dev_id)
+        before = device_snapshot(device)
         if config.feed is not None:
             await DeviceManager.update_feed(device, config.feed)
+            await audit_device(request.user, before, device)
         if config.software is not None:
             if config.software == "rollout":
                 await DeviceManager.update_update(device, UpdateModeEnum.ROLLOUT, None)
@@ -87,14 +102,19 @@ async def devices_put(_: Request, config: DevicesPutRequest) -> StatusResponse:
             else:
                 software = await Software.get_or_none(id=config.software)
                 await DeviceManager.update_update(device, UpdateModeEnum.ASSIGNED, software)
+            await audit_device(request.user, before, device)
         if config.pinned is not None:
             await DeviceManager.update_update(device, UpdateModeEnum.PINNED, None)
+            await audit_device(request.user, before, device)
         if config.name is not None:
             await DeviceManager.update_name(device, config.name)
+            await audit_device(request.user, before, device)
         if config.force_update is not None:
             await DeviceManager.update_force_update(device, config.force_update)
+            await audit_device(request.user, before, device)
         if config.auth_token is not None:
             await DeviceManager.update_auth_token(device, config.auth_token)
+            await audit_device(request.user, before, device)
     return StatusResponse(success=True)
 
 
