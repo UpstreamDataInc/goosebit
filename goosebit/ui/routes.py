@@ -1,4 +1,5 @@
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Security
 from fastapi.requests import HTTPConnection, Request
@@ -25,8 +26,7 @@ router.include_router(bff.router)  # type: ignore[attr-defined]
 logger = logging.getLogger(__name__)
 
 
-def redirect_to_available_page(connection: HTTPConnection, user: User) -> None:
-    logger.warning("%s does not have sufficient permissions", user.username)
+def _available_page(user: User) -> str | None:
     for item in nav.items:
         allowed = (
             can_view_settings(user.permissions)
@@ -34,14 +34,15 @@ def redirect_to_available_page(connection: HTTPConnection, user: User) -> None:
             else check_permissions(item.permissions, user.permissions)
         )
         if allowed:
-            raise HTTPException(
-                status_code=302,
-                headers={"location": str(connection.url_for(item.function))},
-            )
+            return item.function
+    return None
+
+
+def redirect_to_available_page(connection: HTTPConnection, user: User) -> None:
+    logger.warning("%s does not have sufficient permissions", user.username)
     raise HTTPException(
-        status_code=403,
-        detail="Not enough permissions",
-        headers={"WWW-Authenticate": "Bearer"},
+        status_code=302,
+        headers={"location": str(connection.url_for(_available_page(user) or "ui_root"))},
     )
 
 
@@ -64,9 +65,17 @@ def validate_settings_permissions_with_nav_redirect(
         redirect_to_available_page(connection, user)
 
 
-@router.get("", dependencies=[Depends(redirect_if_unauthenticated)])
-async def ui_root(request: Request) -> RedirectResponse:
-    return RedirectResponse(request.url_for("devices_ui"))
+@router.get("")
+async def ui_root(request: Request, user: Annotated[User, Depends(redirect_if_unauthenticated)]) -> Response:
+    if page := _available_page(user):
+        return RedirectResponse(request.url_for(page))
+    return templates.TemplateResponse(
+        request,
+        "access_pending.html.jinja",
+        context={"username": user.username},
+        status_code=403,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get(

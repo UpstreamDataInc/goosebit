@@ -8,6 +8,7 @@ from goosebit.auth import can_grant_permissions, validate_user_permissions
 from goosebit.auth.permissions import SETTINGS_USERS_PERMISSIONS
 from goosebit.db.models import APIKey, User
 from goosebit.schema.users import UserSchema
+from goosebit.settings import config as settings
 from goosebit.users import UserManager, create_user
 
 from ..permissions import Principal, check_expected_permissions, validate_grant
@@ -26,6 +27,8 @@ delete_access = Security(validate_user_permissions, scopes=[SETTINGS_USERS_PERMI
 
 
 def validate_create(config: UsersPutRequest, principal: Principal) -> UsersPutRequest:
+    if not settings.standard_login_enabled:
+        raise HTTPException(403, "Standard user creation is disabled")
     validate_grant(principal, config.permissions)
     return config
 

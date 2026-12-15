@@ -40,7 +40,7 @@ async function setup() {
     }
 }
 
-setupForm.addEventListener("submit", (event) => {
+setupForm?.addEventListener("submit", (event) => {
     event.preventDefault();
     setupError.classList.add("d-none");
     setup();

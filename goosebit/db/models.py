@@ -201,6 +201,7 @@ class User(Model):  # type: ignore[misc]
     hashed_pwd = fields.CharField(max_length=255, null=False)
     permissions: fields.JSONField[list[str]] = fields.JSONField(default=[])
     enabled = fields.BooleanField(default=True)
+    sso_identity = fields.CharField(max_length=64, null=True, unique=True)
 
 
 class APIKey(Model):  # type: ignore[misc]

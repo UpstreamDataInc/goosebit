@@ -25,5 +25,6 @@ markdown_extensions:
   - pymdownx.superfences
 nav:
   - Home: index.md
+  - Set up Google SSO: google-sso.md
   - Simple Stats Plugin: goosebit_simple_stats.md
   - Forwarded HTTP Header Plugin: goosebit_forwarded_header.md

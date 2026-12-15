@@ -24,6 +24,7 @@ from goosebit.auth import (
     redirect_if_authenticated,
     redirect_if_users_exist,
     set_session_cookie,
+    sso,
 )
 from goosebit.db.models import Device, User
 from goosebit.device_manager import DeviceManager
@@ -84,6 +85,7 @@ elif isinstance(config.tenant, str):
 app.include_router(ui.router)  # type: ignore[attr-defined]
 app.include_router(api.router)  # type: ignore[attr-defined]
 app.include_router(health.router)
+app.include_router(sso.router)
 app.mount("/static", static, name="static")
 Instrumentor.instrument_app(app)
 
@@ -109,6 +111,11 @@ for plugin in plugins.load():
         DeviceManager.add_config_callback(plugin.config_data_hook)
     if plugin.permissions is not None:
         permissions.HANDLER.append(plugin.permissions)
+
+if config.sso is not None:
+    unknown_permissions = [rule for rule in config.sso.default_permissions if not permissions.is_known_permission(rule)]
+    if unknown_permissions:
+        raise ValueError(f"Unknown SSO default permissions: {', '.join(unknown_permissions)}")
 
 
 # Custom exception handler for Tortoise ValidationError
@@ -171,6 +178,8 @@ async def setup_get(request: Request) -> Response:
 async def setup_post(
     request: Request, response: Response, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]
 ) -> dict[str, str]:
+    if not config.standard_login_enabled:
+        raise HTTPException(403, "Use SSO to set up the initial admin")
     await create_initial_user(form_data.username, PWD_CXT.hash(form_data.password))
     token = await login_user(form_data.username, form_data.password)
     set_session_cookie(request, response, token)

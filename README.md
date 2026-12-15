@@ -48,6 +48,53 @@ GOOSEBIT_DEVICE_AUTH='{"enable": true}'
 
 [goosebit.yaml]: https://github.com/UpstreamDataInc/goosebit/blob/master/goosebit.yaml
 
+#### Single sign-on
+
+For a walkthrough from Google Cloud setup through the first sign-in, see [Set up Google SSO](https://upstreamdatainc.github.io/goosebit/google-sso/).
+
+GooseBit supports one OpenID Connect provider per installation. For Google, create a **Web application** OAuth
+client and register the exact HTTPS redirect URI used below. Apply database migrations before enabling SSO.
+
+```yaml
+standard_login_enabled: true
+sso:
+  issuer: https://accounts.google.com
+  client_id: your-client-id.apps.googleusercontent.com
+  client_secret: "your-client-secret"
+  client_auth_method: client_secret_post
+  redirect_uri: https://goosebit.example.com/sso/callback
+  google:
+    workspace_domain: example.com
+```
+
+`GOOSEBIT_SSO__CLIENT_SECRET` overrides `sso.client_secret` in `goosebit.yaml`. Set
+`sso.google.workspace_domain` to the hosted domain Google returns for your organization, or omit it to allow any
+Google account permitted by your OAuth app. GooseBit sends the domain as a sign-in hint and requires it in the
+signed `hd` claim. Existing SSO sessions must sign in again when a domain restriction is added or changed. [Google OpenID Connect documentation](https://developers.google.com/identity/openid-connect/openid-connect)
+
+For other OpenID Connect providers, use the provider's issuer and a client that supports authorization code
+flow with PKCE (`S256`). Omit the `google` block. The default client authentication method is
+`client_secret_basic`. Set `client_auth_method: none` for a public client. Set `signing_algorithm` if the
+provider uses a supported algorithm other than the default `RS256`, or set `scopes` to override the defaults
+(`openid`, `profile`, `email`).
+
+- **Permissions.** A new SSO user receives `sso.default_permissions` on first sign-in. The default is an
+  empty list. Administrators can change permissions and disable users in **Settings → Users**. GooseBit
+  uses its stored permissions for authorization.
+- **Existing accounts.** All users keep their existing permissions and status. To let an existing user
+  sign in via SSO, map their provider subject (`sub`) to their exact gooseBit username in
+  `sso.account_links` before their first SSO sign-in. The link is saved on successful sign-in. Remove the
+  configuration entry once the link is saved.
+- **First admin.** On a fresh installation with standard login enabled, create the initial admin at
+  `/setup`. For a fresh SSO-only installation, set `sso.bootstrap_admin_subject` to the intended admin's
+  provider subject and select **Set up admin with SSO** at `/setup`. That first user is created as
+  `admin` with full permissions. The subject limits who can claim the initial admin account. Remove the
+  setting once setup is complete.
+- **SSO-only mode.** Set `standard_login_enabled: false` to disable password sign-in, reject existing
+  password sessions, and disable manual user creation. On an existing installation, keep password sign-in enabled
+  while you link an admin account or grant admin permissions to a newly provisioned SSO user. Verify the admin
+  can sign in through SSO before switching. API keys remain available in either mode.
+
 ### Database
 
 By default, SQLite is used as the database. For more sophisticated setups, PostgreSQL is supported.

@@ -42,9 +42,19 @@ async def session_auth(connection: HTTPConnection) -> str | None:
     return connection.cookies.get(SESSION_COOKIE)
 
 
-def create_token(username: str) -> str:
+def create_token(
+    username: str,
+    *,
+    sso_identity: str | None = None,
+    sso_provider: str | None = None,
+    sso_workspace_domain: str | None = None,
+) -> str:
     now = int(time.time())
     claims = {"username": username, "iat": now, "exp": now + config.session_lifetime}
+    if sso_identity is not None and sso_provider is not None:
+        claims.update(sso_identity=sso_identity, sso_provider=sso_provider)
+        if sso_workspace_domain is not None:
+            claims["sso_workspace_domain"] = sso_workspace_domain
     return jwt.encode(header={"alg": TOKEN_ALGORITHM}, claims=claims, key=config.secret_key)
 
 
@@ -55,14 +65,24 @@ async def get_user_from_token(token: str | None) -> User | None:
         token_data = jwt.decode(token, config.secret_key, algorithms=[TOKEN_ALGORITHM])
         _claims_registry.validate(token_data.claims)
         username = token_data.claims["username"]
-        return await UserManager.get_user(username)
+        identity = token_data.claims.get("sso_identity")
+        if identity is None:
+            return await UserManager.get_user(username) if config.standard_login_enabled else None
+        if config.sso is None or token_data.claims.get("sso_provider") != config.sso.provider_id:
+            return None
+        if (workspace_domain := config.sso.google.workspace_domain) is not None:
+            if token_data.claims.get("sso_workspace_domain") != workspace_domain:
+                return None
+        user: User | None = await User.get_or_none(username=username, sso_identity=identity)
+        return user
     except (JoseError, LookupError, ValueError):
         return None
 
 
-def set_session_cookie(request: Request, response: Response, token: str) -> None:
+def set_session_cookie(request: Request, response: Response, token: str, *, secure: bool | None = None) -> None:
     # set by the server so the token is not readable by JavaScript (HttpOnly)
-    secure = config.session_cookie_secure
+    if secure is None:
+        secure = config.session_cookie_secure
     if secure is None:
         secure = request.url.scheme == "https"
     response.set_cookie(
@@ -99,8 +119,10 @@ def _invalid_credentials() -> HTTPException:
 
 
 async def login_user(username: str, password: str) -> str:
+    if not config.standard_login_enabled:
+        raise HTTPException(403, "Standard login is disabled")
     user = await UserManager.get_user(username)
-    if user is None:
+    if user is None or not user.hashed_pwd:
         _verify_dummy_password(password)
         raise _invalid_credentials()
     try:
