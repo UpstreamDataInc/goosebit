@@ -1,9 +1,12 @@
 import json
+import logging
 import os
 import re
+from contextlib import suppress
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -266,12 +269,25 @@ class GooseBitSettings(BaseSettings):
             ]
         )
 
-        cls.config_file = None
-        for config_file in config_files:
-            if config_file.exists():
-                settings_sources.append(
-                    YamlConfigSettingsSource(settings_cls, config_file),
-                )
-                cls.config_file = config_file
-                break
+        config_file = next((file for file in config_files if file.exists()), None)
+        if config_file is None:
+            example = GOOSEBIT_ROOT_DIR / "goosebit.example.yaml"
+            local_config = CURRENT_DIR / "goosebit.yaml"
+            if example.is_file():
+                try:
+                    contents = example.read_bytes()
+                    with NamedTemporaryFile(dir=CURRENT_DIR) as temporary:
+                        temporary.write(contents)
+                        temporary.flush()
+                        # Publish the complete copy without replacing a file created by another process.
+                        with suppress(FileExistsError):
+                            os.link(temporary.name, local_config)
+                except OSError as exc:
+                    logging.getLogger(__name__).warning("Could not create %s: %s", local_config, exc)
+                if local_config.exists():
+                    config_file = local_config
+
+        cls.config_file = config_file
+        if config_file is not None:
+            settings_sources.append(YamlConfigSettingsSource(settings_cls, config_file))
         return tuple(settings_sources)

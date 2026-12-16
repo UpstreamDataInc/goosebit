@@ -31,8 +31,17 @@ Visit gooseBit at: [https://localhost](https://localhost)
 
 ### Configuration
 
-gooseBit can be configured through a configuration file (`/etc/goosebit.yaml`) or by setting environment variables.
-For the available options and their defaults, see [goosebit.yaml].
+To configure gooseBit before the first start, copy [goosebit.example.yaml] from the repository root and edit the copy:
+
+[goosebit.example.yaml]: https://github.com/UpstreamDataInc/goosebit/blob/master/goosebit.example.yaml
+
+```sh
+cp -n goosebit.example.yaml goosebit.yaml
+```
+
+When no configuration file exists, gooseBit copies the example to `goosebit.yaml` in the working directory on first startup if that directory is writable.
+GooseBit checks `GOOSEBIT_SETTINGS`, then `goosebit.yaml` in the working directory and project directory, then `/etc/goosebit.yaml`.
+Environment variables override settings from the selected file.
 The environment variable corresponding to e.g. the `poll_time` YAML setting would be `GOOSEBIT_POLL_TIME`.
 Environment variables for nested settings are constructed using `__` as the separator:
 
@@ -45,8 +54,6 @@ Alternatively, a JSON string can be assigned:
 ```txt
 GOOSEBIT_DEVICE_AUTH='{"enable": true}'
 ```
-
-[goosebit.yaml]: https://github.com/UpstreamDataInc/goosebit/blob/master/goosebit.yaml
 
 #### Single sign-on
 
