@@ -59,6 +59,7 @@ test_*.py
 
 # Development files
 .pre-commit-config.yaml
+goosebit.yaml
 artifacts/tmp/
 .mypy_cache/
 

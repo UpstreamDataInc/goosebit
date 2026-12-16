@@ -63,6 +63,9 @@ goosebit-forwarded-header = {path = "plugins/goosebit_forwarded_header", develop
 [project.scripts]
 generate-sample-data = "sample_data:main"
 
+[tool.poetry]
+include = [{ path = "goosebit.example.yaml", format = ["sdist", "wheel"] }]
+
 [tool.pytest]
 asyncio_mode = "auto"
 

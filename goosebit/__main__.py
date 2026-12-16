@@ -3,6 +3,7 @@ import uvicorn
 from goosebit import app
 from goosebit.settings import config
 
+
 def main() -> None:
     ssl = config.ssl
     uvicorn.run(
