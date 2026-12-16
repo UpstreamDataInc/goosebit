@@ -97,6 +97,13 @@ class RemoteSoftwareSettings(BaseModel):
     allowed_hosts: list[str] = Field(default_factory=list)
 
 
+class SSLSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    certfile: Path
+    keyfile: Path
+
+
 def https_url(value: str) -> str:
     url = urlsplit(value)
     if url.scheme != "https" or not url.hostname or url.username is not None or "#" in value:
@@ -136,6 +143,7 @@ class SSOSettings(BaseModel):
     signing_algorithm: Literal["RS256", "RS384", "RS512", "PS256", "ES256", "ES384", "ES512"] = "RS256"
     scopes: list[str] = Field(default_factory=lambda: ["openid", "profile", "email"])
     default_permissions: list[str] = Field(default_factory=list)
+    link_accounts_by_email: bool = False
     # Explicit mapping from OIDC subjects to existing gooseBit usernames.
     account_links: dict[str, str] = Field(default_factory=dict)
     bootstrap_admin_subject: str | None = Field(default=None, min_length=1)
@@ -173,6 +181,7 @@ class GooseBitSettings(BaseSettings):
     config_file: Path | None = None
 
     port: int = 60053  # GOOSE
+    ssl: SSLSettings | None = None
     tenant: str | list[str] = "DEFAULT"
 
     poll_time: str = "00:01:00"

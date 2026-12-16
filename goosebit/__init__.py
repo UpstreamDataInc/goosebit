@@ -156,6 +156,8 @@ def root_redirect(request: Request) -> RedirectResponse:
 
 @app.get("/login", include_in_schema=False, dependencies=[Depends(redirect_if_authenticated)])
 async def login_get(request: Request) -> Response:
+    if not config.standard_login_enabled and not request.query_params.get("sso_error"):
+        return RedirectResponse(request.url_for("sso_login").path, status_code=303)
     return templates.TemplateResponse(request, "login.html.jinja")
 
 

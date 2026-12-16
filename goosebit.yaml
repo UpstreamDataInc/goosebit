@@ -3,6 +3,11 @@
 # Port to host the server on, default:
 #port: 60053 # GOOSE ;)
 
+# Optional HTTPS for the built-in server. Set both PEM file paths.
+#ssl:
+#  certfile: /path/to/cert.pem
+#  keyfile: /path/to/key.pem
+
 # Tenant for DDI endpoint
 #tenant: DEFAULT
 
