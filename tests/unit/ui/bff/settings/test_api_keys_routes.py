@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from goosebit.auth.api_keys import create_api_key
 from goosebit.db.models import APIKey

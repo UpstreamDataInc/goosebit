@@ -20,7 +20,7 @@ updates:
           - "jinja2"
           - "python-multipart"
           - "uvicorn"
-          - "httpx"
+          - "httpx2"
           - "pydantic-settings"
       auth:
         patterns:

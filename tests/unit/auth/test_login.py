@@ -1,7 +1,7 @@
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from goosebit.db.models import User
 

@@ -7,7 +7,7 @@ from typing import Any, AsyncGenerator, Dict
 import pytest_asyncio
 from aiocache import caches
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from tortoise import Tortoise
 from tortoise.contrib.fastapi import RegisterTortoise
 

@@ -40,7 +40,6 @@ repos:
             anyio==4.11.0,
             authlib==1.9.12,
             fastapi==0.117.1,
-            httpx==0.29.0,
             httpx2==2.18.1,
             joserfc==1.7.6,
             pydantic==2.13.4,

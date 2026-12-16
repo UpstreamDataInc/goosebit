@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from typing import List, Tuple
 
-import httpx
+import httpx2
 
 
 def compose_cmd(compose_file: Path) -> List[str]:
@@ -44,7 +44,7 @@ def wait_for_service(url: str, timeout_seconds: int = 120) -> Tuple[bool, str]:
     last_err = ""
     while time.time() < deadline:
         try:
-            with httpx.Client(timeout=5.0) as client:
+            with httpx2.Client(timeout=5.0) as client:
                 r = client.get(url)
                 if r.status_code == 200:
                     return True, ""
@@ -55,7 +55,7 @@ def wait_for_service(url: str, timeout_seconds: int = 120) -> Tuple[bool, str]:
     return False, last_err
 
 
-def auth_token(client: httpx.Client) -> str:
+def auth_token(client: httpx2.Client) -> str:
     creds = {"username": "admin@goosebit.local", "password": "admin"}
     # once a user exists, /setup redirects to the login page; do not follow, fall back to login instead
     setup_resp = client.post(

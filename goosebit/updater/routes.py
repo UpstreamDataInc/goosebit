@@ -1,7 +1,7 @@
 import hmac
 import time
 
-import httpx
+import httpx2
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.requests import Request
 
@@ -88,7 +88,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
         await reject_unknown_device(request, dev_id)
 
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx2.AsyncClient() as client:
                 if request.scope["config"].device_auth.external_mode == ExternalAuthMode.BEARER:
                     response = await client.post(
                         request.scope["config"].device_auth.external_url,
@@ -105,7 +105,7 @@ async def validate_device_token(request: Request, dev_id: str) -> None:
                     raise HTTPException(401, "Device authentication token is invalid.")
                 else:
                     await DeviceManager.get_device(dev_id)
-        except httpx.RequestError as e:
+        except httpx2.RequestError as e:
             raise HTTPException(401, f"Error communicating with authentication service: {str(e)}")
         except Exception as e:
             raise HTTPException(401, f"Error: {str(e)}")
