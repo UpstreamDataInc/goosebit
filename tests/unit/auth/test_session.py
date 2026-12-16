@@ -2,7 +2,7 @@ import time
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from joserfc import jwt
 
 from goosebit.auth import create_token, get_user_from_token

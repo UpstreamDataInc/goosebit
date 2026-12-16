@@ -6,7 +6,7 @@ from pathlib import Path as LocalPath
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 from anyio import Path
 
@@ -23,7 +23,7 @@ TARGET = RemoteTarget(
 )
 
 
-class ImageStream(httpx.AsyncByteStream):
+class ImageStream(httpx2.AsyncByteStream):
     async def __aiter__(self) -> AsyncIterator[bytes]:
         for _ in range(5):
             yield b"x" * (2**18)
@@ -37,10 +37,10 @@ async def test_remote_streaming_and_cleanup(tmp_path: LocalPath, failure: str | 
             async for chunk in super().__aiter__():
                 yield chunk
                 if failure == "download":
-                    raise httpx.ReadError("Download failed")
+                    raise httpx2.ReadError("Download failed")
 
-    response = httpx.Response(404 if failure == "http" else 200, stream=DownloadStream())
-    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response))
+    response = httpx2.Response(404 if failure == "http" else 200, stream=DownloadStream())
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(lambda request: response))
 
     async def parse_download(file: Path) -> dict[str, int]:
         assert await file.read_bytes() == b"x" * (5 * 2**18)
@@ -50,7 +50,7 @@ async def test_remote_streaming_and_cleanup(tmp_path: LocalPath, failure: str | 
 
     parser = AsyncMock(side_effect=parse_download)
     with (
-        patch("goosebit.util.remote.httpx.AsyncClient", return_value=client),
+        patch("goosebit.util.remote.httpx2.AsyncClient", return_value=client),
         patch("goosebit.updates.swdesc.resolve_remote_url", AsyncMock(return_value=TARGET)),
         patch("goosebit.updates.swdesc.storage.get_temp_dir", AsyncMock(return_value=Path(tmp_path))),
         patch("goosebit.updates.swdesc.parse_file", parser),
@@ -58,7 +58,7 @@ async def test_remote_streaming_and_cleanup(tmp_path: LocalPath, failure: str | 
         if failure is None:
             assert await parse_remote("https://example.com/image.raucb") == {"size": 5 * 2**18}
         else:
-            error = {"http": httpx.HTTPStatusError, "download": httpx.ReadError, "parse": ValueError}[failure]
+            error = {"http": httpx2.HTTPStatusError, "download": httpx2.ReadError, "parse": ValueError}[failure]
             with pytest.raises(error):
                 await parse_remote("https://example.com/image.raucb")
     if failure in ("http", "download"):
@@ -66,7 +66,7 @@ async def test_remote_streaming_and_cleanup(tmp_path: LocalPath, failure: str | 
     else:
         parser.assert_awaited_once()
     # Accessing response.content would fail for this unbuffered response.
-    with pytest.raises(httpx.ResponseNotRead):
+    with pytest.raises(httpx2.ResponseNotRead):
         _ = response.content
     assert response.is_closed
     assert list(tmp_path.iterdir()) == []
@@ -78,18 +78,18 @@ async def test_remote_rauc_single_buffer(failure: str | None) -> None:
     bundle = (LocalPath(__file__).parent / "rauc/software-header.raucb").read_bytes() + b"\x00" * (2**19)
     buffer = io.BytesIO()
 
-    class BundleStream(httpx.AsyncByteStream):
+    class BundleStream(httpx2.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             yield bundle[:4]
             # Enough data to start the RAUC path before a download failure.
             yield bundle[4:]
             if failure == "download":
-                raise httpx.ReadError("Download failed")
+                raise httpx2.ReadError("Download failed")
 
-    response = httpx.Response(200, stream=BundleStream())
-    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response))
+    response = httpx2.Response(200, stream=BundleStream())
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(lambda request: response))
     with (
-        patch("goosebit.util.remote.httpx.AsyncClient", return_value=client),
+        patch("goosebit.util.remote.httpx2.AsyncClient", return_value=client),
         patch("goosebit.updates.swdesc.resolve_remote_url", AsyncMock(return_value=TARGET)),
         patch("goosebit.updates.swdesc.io", SimpleNamespace(BytesIO=lambda: buffer)),
         patch("goosebit.updates.swdesc.storage.get_temp_dir", side_effect=AssertionError("Temporary file")),
@@ -104,7 +104,7 @@ async def test_remote_rauc_single_buffer(failure: str | None) -> None:
                 with pytest.raises(ValueError, match="Invalid image"):
                     await parse_remote("https://example.com/image.raucb")
         elif failure == "download":
-            with pytest.raises(httpx.ReadError):
+            with pytest.raises(httpx2.ReadError):
                 await parse_remote("https://example.com/image.raucb")
         else:
             result = await parse_remote("https://example.com/image.raucb")
@@ -115,5 +115,5 @@ async def test_remote_rauc_single_buffer(failure: str | None) -> None:
             assert result["compatibility"] == [{"hw_model": "rauc-test-goosebit", "hw_revision": "rev4.2b"}]
     assert buffer.closed
     assert response.is_closed
-    with pytest.raises(httpx.ResponseNotRead):
+    with pytest.raises(httpx2.ResponseNotRead):
         _ = response.content

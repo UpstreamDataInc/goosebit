@@ -1,7 +1,7 @@
 from urllib.parse import quote
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 PAYLOAD = '"><img src=x onerror=alert(1)>'
 

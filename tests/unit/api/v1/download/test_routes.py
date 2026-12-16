@@ -1,7 +1,7 @@
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from goosebit.auth.permissions import GOOSEBIT_PERMISSIONS
 from goosebit.users import create_user

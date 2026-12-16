@@ -4,7 +4,7 @@ from typing import Any, Dict
 from unittest.mock import patch
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from goosebit.db.models import Device, Hardware, Rollout, Software, UpdateStateEnum
 from goosebit.device_manager import DeviceManager, get_device

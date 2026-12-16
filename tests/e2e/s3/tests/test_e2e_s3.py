@@ -7,7 +7,7 @@ from typing import Any, Generator
 from unittest.mock import patch
 
 import boto3
-import httpx
+import httpx2
 import pytest
 from botocore.exceptions import ClientError
 
@@ -83,7 +83,7 @@ def ensure_s3_bucket() -> None:
 # ---------------------
 
 
-def _ensure_artifact(client: httpx.Client, token: str) -> tuple[dict[str, Any], str]:
+def _ensure_artifact(client: httpx2.Client, token: str) -> tuple[dict[str, Any], str]:
     """Ensure a software artifact exists (upload if needed). Return the chosen software dict and its version."""
     list_resp = client.get("/api/v1/software", headers={"Authorization": f"Bearer {token}"})
     assert list_resp.status_code == 200
@@ -109,7 +109,9 @@ def _ensure_artifact(client: httpx.Client, token: str) -> tuple[dict[str, Any], 
     return sw, sw_version
 
 
-def _ensure_artifact_and_rollout(client: httpx.Client, token: str, feed: str = "default") -> tuple[dict[str, Any], str]:
+def _ensure_artifact_and_rollout(
+    client: httpx2.Client, token: str, feed: str = "default"
+) -> tuple[dict[str, Any], str]:
     """Ensure an artifact exists and create a rollout targeting the given feed.
     Returns the software dict and its version.
     """
@@ -126,7 +128,7 @@ def _ensure_artifact_and_rollout(client: httpx.Client, token: str, feed: str = "
 
 
 def test_e2e_smoke_setup_login_and_basic_routes(ensure_services_ready: bool) -> None:
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
         token = auth_token(client)
 
         # Protected API
@@ -146,7 +148,7 @@ def test_e2e_smoke_setup_login_and_basic_routes(ensure_services_ready: bool) -> 
 
 
 def test_e2e_artifact_upload_and_s3_presence(ensure_services_ready: bool) -> None:
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
         token = auth_token(client)
         sw, _ = _ensure_artifact(client, token)
 
@@ -180,7 +182,7 @@ def test_e2e_device_update_rollout_to_version(ensure_services_ready: bool) -> No
     ok, err = wait_for_service(f"{BASE_URL}/docs", timeout_seconds=180)
     assert ok, f"Service not ready: {err}"
 
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
         token = auth_token(client)
 
         # Ensure we have an artifact and rollout prepared
@@ -224,7 +226,7 @@ def test_e2e_device_update_rollout_to_version(ensure_services_ready: bool) -> No
 
 
 def test_e2e_artifact_delete_removes_from_s3(ensure_services_ready: bool) -> None:
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
         token = auth_token(client)
 
         # Upload a fresh artifact with different version than previous one

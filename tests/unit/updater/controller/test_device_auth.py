@@ -1,7 +1,7 @@
 from typing import Any, Dict
 
 import pytest
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from goosebit.db.models import Device
 from goosebit.settings import config

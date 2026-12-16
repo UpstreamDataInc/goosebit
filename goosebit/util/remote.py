@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
 import anyio
-import httpx
+import httpx2
 
 from goosebit.settings import config
 
-REMOTE_TIMEOUT = httpx.Timeout(30.0)
+REMOTE_TIMEOUT = httpx2.Timeout(30.0)
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -87,7 +87,7 @@ async def resolve_remote_url(url: str) -> RemoteTarget:
 
 
 @asynccontextmanager
-async def stream_remote(target: RemoteTarget) -> AsyncIterator[httpx.Response]:
+async def stream_remote(target: RemoteTarget) -> AsyncIterator[httpx2.Response]:
     """Stream a GET response from the validated addresses only.
 
     The connection is pinned to the resolved addresses, so a second DNS lookup cannot redirect it
@@ -99,7 +99,7 @@ async def stream_remote(target: RemoteTarget) -> AsyncIterator[httpx.Response]:
     userinfo = f"{userinfo}@" if userinfo else ""
     last_error: Exception | None = None
 
-    async with httpx.AsyncClient(timeout=REMOTE_TIMEOUT, follow_redirects=False) as client:
+    async with httpx2.AsyncClient(timeout=REMOTE_TIMEOUT, follow_redirects=False) as client:
         for address in target.addresses:
             ip_host = f"[{address}]" if address.version == 6 else str(address)
             netloc = f"{userinfo}{ip_host}:{target.port}"
@@ -109,7 +109,7 @@ async def stream_remote(target: RemoteTarget) -> AsyncIterator[httpx.Response]:
             )
             try:
                 response = await client.send(request, stream=True)
-            except httpx.ConnectError as e:
+            except httpx2.ConnectError as e:
                 last_error = e
                 continue
             try:

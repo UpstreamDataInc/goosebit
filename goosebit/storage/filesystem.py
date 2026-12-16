@@ -2,7 +2,7 @@ import shutil
 from typing import AsyncIterable
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 from anyio import Path, open_file
 
 from .base import StorageProtocol
@@ -25,7 +25,7 @@ class FilesystemStorageBackend(StorageProtocol):
         parsed = urlparse(uri)
 
         if parsed.scheme in ("http", "https"):
-            async with httpx.AsyncClient() as client:
+            async with httpx2.AsyncClient() as client:
                 async with client.stream("GET", uri) as response:
                     response.raise_for_status()
                     async for chunk in response.aiter_bytes(8192):

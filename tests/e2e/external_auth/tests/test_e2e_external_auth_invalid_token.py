@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from typing import Any, Generator
 
-import httpx
+import httpx2
 import pytest
 
 from tests.e2e.utils import auth_token, compose_down, compose_up_build, wait_for_service
@@ -54,11 +54,11 @@ def ensure_services_ready(compose_lifecycle: Any) -> bool:
 def test_e2e_external_auth_smoke_and_health(ensure_services_ready: Any) -> None:
     """Smoke test for external auth setup and goosebit endpoints"""
 
-    with httpx.Client(base_url=AUTH_SERVICE_BASE_URL, follow_redirects=True, timeout=10.0) as client:
+    with httpx2.Client(base_url=AUTH_SERVICE_BASE_URL, follow_redirects=True, timeout=10.0) as client:
         health_resp = client.get("/health")
         assert health_resp.status_code == 200, f"Health check for auth service failed {health_resp.text}"
 
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=10.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=10.0) as client:
         token = auth_token(client)
 
         # Verify docs endpoint works
@@ -73,7 +73,7 @@ def test_e2e_external_auth_smoke_and_health(ensure_services_ready: Any) -> None:
 def test_e2e_device_registration_with_invalid_token_should_not_work(ensure_services_ready: Any) -> None:
     """Verify device with invalid token does not appear in the database or list"""
 
-    with httpx.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
+    with httpx2.Client(base_url=BASE_URL, follow_redirects=True, timeout=20.0) as client:
         token = auth_token(client)
         devices_resp = client.get("/api/v1/devices", headers={"Authorization": f"Bearer {token}"})
 
