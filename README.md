@@ -81,10 +81,10 @@ provider uses a supported algorithm other than the default `RS256`, or set `scop
 - **Permissions.** A new SSO user receives `sso.default_permissions` on first sign-in. The default is an
   empty list. Administrators can change permissions and disable users in **Settings → Users**. GooseBit
   uses its stored permissions for authorization.
-- **Existing accounts.** All users keep their existing permissions and status. To let an existing user
-  sign in via SSO, map their provider subject (`sub`) to their exact gooseBit username in
-  `sso.account_links` before their first SSO sign-in. The link is saved on successful sign-in. Remove the
-  configuration entry once the link is saved.
+- **Existing accounts.** Enable `sso.link_accounts_by_email` if you trust your identity provider to verify
+  email ownership. On first SSO sign-in, a verified email that exactly matches an existing gooseBit username
+  links to that account and keeps its permissions and status. Explicit subject-to-username mappings in
+  `sso.account_links` take precedence. Once linked, subsequent sign-ins use the provider subject.
 - **First admin.** On a fresh installation with standard login enabled, create the initial admin at
   `/setup`. For a fresh SSO-only installation, set `sso.bootstrap_admin_subject` to the intended admin's
   provider subject and select **Set up admin with SSO** at `/setup`. That first user is created as
@@ -180,6 +180,9 @@ poetry run python -m goosebit
 ```
 
 The service is now available at: [http://localhost:60053](http://localhost:60053)
+
+To serve HTTPS directly with this command, set both `ssl.certfile` and `ssl.keyfile` in
+`goosebit.yaml` to your PEM certificate and private key paths.
 
 ### Database
 

@@ -150,16 +150,36 @@ async def _sso_user(settings: SSOSettings, claims: dict[str, Any], setup: bool) 
         username, permissions = "admin", ["*"]
     elif setup:
         raise SSOError("Initial admin setup has already completed")
-    elif subject in settings.account_links:
-        username = settings.account_links[subject]
-        await User.filter(username=username, sso_identity__isnull=True).update(sso_identity=identity)
-        linked: User | None = await User.get_or_none(username=username, sso_identity=identity)
-        if linked is None:
-            raise SSOError("Configured account link does not match an available user")
-        await UserManager.invalidate_user(username)
-        return linked
     else:
-        preferred = claims.get("email") if claims.get("email_verified") is True else claims.get("preferred_username")
+        email_verified = claims.get("email_verified") is True
+        email = claims.get("email")
+        link_username = settings.account_links.get(subject)
+        if (
+            link_username is None
+            and settings.link_accounts_by_email
+            and email_verified
+            and isinstance(email, str)
+            and "@" in email
+            and email not in settings.account_links.values()
+        ):
+            hosted_domain = claims.get("hd")
+            # Google cannot vouch for continued ownership of third-party email addresses.
+            if (
+                settings.issuer != GOOGLE_OIDC_ISSUER
+                or email.lower().endswith("@gmail.com")
+                or (isinstance(hosted_domain, str) and hosted_domain)
+            ) and await User.filter(username=email).exists():
+                link_username = email
+
+        if link_username is not None:
+            await User.filter(username=link_username, sso_identity__isnull=True).update(sso_identity=identity)
+            linked: User | None = await User.get_or_none(username=link_username, sso_identity=identity)
+            if linked is None:
+                raise SSOError("Account link does not match an available user")
+            await UserManager.invalidate_user(link_username)
+            return linked
+
+        preferred = email if email_verified else claims.get("preferred_username")
         username = fallback_username
         if isinstance(preferred, str) and re.fullmatch(r"[A-Za-z0-9_.@+-]{1,191}", preferred):
             username = preferred

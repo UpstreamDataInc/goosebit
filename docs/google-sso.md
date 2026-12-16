@@ -63,15 +63,18 @@ is `{}`. To replace the subject mapped to a username, remove the old YAML entry 
    permissions it needs. Select **Retry** on the **Access pending** page and verify access to the expected pages.
 4. If you configured a Workspace domain, also check that an account outside that domain cannot sign in.
 
-To keep an existing user's gooseBit permissions under the same account, set `sso.account_links` before that
-user's first Google sign-in. Map their Google subject (`sub` from a verified ID token) to their exact gooseBit
-username. Remove the entry after a successful sign-in saves the link.
+Set `sso.link_accounts_by_email: true` to link an existing gooseBit account on first sign-in when its username
+exactly matches a verified Gmail or Google Workspace address. The account keeps its existing permissions
+and status. For other addresses, use `sso.account_links` to map the user's Google subject to their gooseBit
+username. [Google's email ownership rules](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
 
 ## Require SSO for users
 
 Once an administrator has verified they can sign in through Google and manage users, you can set
-`standard_login_enabled: false` and restart gooseBit. This disables password sign-in and manual user creation,
-and rejects existing password sessions. API keys remain available.
+`standard_login_enabled: false` and restart gooseBit. The login page redirects to Google automatically,
+including after logout. If your Google session is still active, Google may sign you back in immediately.
+After a failed sign-in, the login page offers a **Sign in with SSO** button. Password sign-in, existing password
+sessions, and manual user creation are disabled. API keys remain available.
 
 For a fresh deployment that must start in SSO-only mode, set `sso.bootstrap_admin_subject` to the intended
 administrator's Google subject, then select **Set up admin with SSO** at `/setup`. Remove the setting after

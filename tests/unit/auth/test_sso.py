@@ -261,9 +261,15 @@ async def test_sso_only_links_existing_admin_and_keeps_api_keys(
         assert (await client.get("/api/v1/settings/users")).status_code == 401
         assert (await client.post("/login", data=credentials)).status_code == 403
         login = await client.get("/login")
-        assert "Sign in with SSO" in login.text and 'id="login_form"' not in login.text
+        assert login.status_code == 303
+        assert login.headers["location"] == "/sso/login"
 
-        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        failed = await client.get("/sso/callback?error=access_denied", follow_redirects=True)
+        assert failed.status_code == 200 and failed.url.path == "/login"
+        assert "SSO sign-in failed" in failed.text and "Sign in with SSO" in failed.text
+        assert 'id="login_form"' not in failed.text
+
+        assert (await sign_in(client, oidc, login.headers["location"])).headers["location"] == "/ui"
         admin = await User.get(username=ADMIN)
         assert admin.permissions == ["*"] and admin.hashed_pwd and admin.sso_identity
         assert await User.all().count() == 1
@@ -278,9 +284,40 @@ async def test_sso_only_links_existing_admin_and_keeps_api_keys(
             assert response.status_code == 403
         key = await client.put("/api/v1/settings/api-keys", json={"name": "Inventory", "permissions": [DEVICE_READ]})
         assert key.status_code == 201
-        await client.get("/logout")
+        logged_out = await client.get("/logout")
+        assert "session_id" not in client.cookies
+        login = await client.get(logged_out.headers["location"])
+        assert login.headers["location"] == "/sso/login"
         response = await client.get("/api/v1/devices", headers={"Authorization": f"Bearer {key.json()['key']}"})
         assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oidc", ["google"], indirect=True)
+@pytest.mark.parametrize(
+    "email_verified, hosted_domain, should_link",
+    [(True, "example.com", True), (False, "example.com", False), (True, None, False)],
+)
+async def test_sso_email_link_requires_verified_authoritative_email(
+    test_app: Any, oidc: dict[str, Any], email_verified: bool, hosted_domain: str | None, should_link: bool
+) -> None:
+    assert config.sso is not None
+    config.sso.link_accounts_by_email = True
+    config.sso.google.workspace_domain = hosted_domain
+    oidc["overrides"] = {"email_verified": email_verified, "hd": hosted_domain}
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        admin = await User.get(username=ADMIN)
+        assert bool(admin.sso_identity) is should_link
+        assert admin.permissions == ["*"]
+        assert (await client.get("/api/v1/settings/users")).status_code == (200 if should_link else 403)
+        assert await User.all().count() == (1 if should_link else 2)
+
+        if should_link:
+            await client.get("/logout")
+            oidc["overrides"]["sub"] = "another-subject"
+            assert (await sign_in(client, oidc)).headers["location"] == "/login?sso_error=1"
+            assert "session_id" not in client.cookies
 
 
 @pytest.mark.asyncio
@@ -290,6 +327,7 @@ async def test_sso_only_requires_explicit_admin_setup(
     await User.all().delete()
     monkeypatch.setattr(config, "standard_login_enabled", False)
     async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        assert (await client.get("/login")).headers["location"] == f"{APP_URL}/setup"
         assert (await client.get("/sso/login")).headers["location"] == "/setup"
         setup_page = await client.get("/setup")
         assert "Set up admin with SSO" in setup_page.text
