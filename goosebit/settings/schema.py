@@ -146,6 +146,10 @@ class SSOSettings(BaseModel):
     signing_algorithm: Literal["RS256", "RS384", "RS512", "PS256", "ES256", "ES384", "ES512"] = "RS256"
     scopes: list[str] = Field(default_factory=lambda: ["openid", "profile", "email"])
     default_permissions: list[str] = Field(default_factory=list)
+    # ID token claim listing the user's roles. A dotted path such as realm_access.roles reads a nested claim.
+    roles_claim: str = Field(default="roles", min_length=1)
+    # If set, every sign-in replaces the user's permissions with those of their roles.
+    role_permissions: dict[str, list[str]] = Field(default_factory=dict)
     link_accounts_by_email: bool = False
     # Explicit mapping from OIDC subjects to existing gooseBit usernames.
     account_links: dict[str, str] = Field(default_factory=dict)
@@ -175,6 +179,8 @@ class SSOSettings(BaseModel):
             raise ValueError("SSO scopes must include openid")
         if len(set(self.account_links.values())) != len(self.account_links):
             raise ValueError("Each existing account can be linked to one SSO subject")
+        if self.role_permissions and self.default_permissions:
+            raise ValueError("default_permissions cannot be combined with role_permissions")
         return self
 
 
@@ -252,8 +258,9 @@ class GooseBitSettings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        if any(name.upper().startswith("GOOSEBIT_SSO__ACCOUNT_LINKS__") for name in os.environ):
-            raise SettingsError("Use a JSON object in GOOSEBIT_SSO__ACCOUNT_LINKS to preserve subject case")
+        for setting in ("ACCOUNT_LINKS", "ROLE_PERMISSIONS"):
+            if any(name.upper().startswith(f"GOOSEBIT_SSO__{setting}__") for name in os.environ):
+                raise SettingsError(f"Use a JSON object in GOOSEBIT_SSO__{setting} to preserve key case")
 
         settings_sources = [env_settings]
         config_files = []

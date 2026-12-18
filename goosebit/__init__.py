@@ -116,6 +116,9 @@ if config.sso is not None:
     unknown_permissions = [rule for rule in config.sso.default_permissions if not permissions.is_known_permission(rule)]
     if unknown_permissions:
         raise ValueError(f"Unknown SSO default permissions: {', '.join(unknown_permissions)}")
+    for role, rules in config.sso.role_permissions.items():
+        if unknown_permissions := [rule for rule in rules if not permissions.is_known_permission(rule)]:
+            raise ValueError(f"Unknown SSO permissions for role {role}: {', '.join(unknown_permissions)}")
 
 
 # Custom exception handler for Tortoise ValidationError

@@ -204,6 +204,19 @@ async def _sso_user(settings: SSOSettings, claims: dict[str, Any], setup: bool) 
     return user
 
 
+def _role_permissions(settings: SSOSettings, claims: dict[str, Any]) -> list[str]:
+    roles: Any = claims.get(settings.roles_claim)
+    if roles is None:
+        # Claim names may contain dots (e.g. URLs), so the dotted path is only a fallback.
+        roles = claims
+        for key in settings.roles_claim.split("."):
+            roles = roles.get(key) if isinstance(roles, dict) else None
+    if not isinstance(roles, list):
+        return []
+    mapped = [settings.role_permissions.get(role, []) for role in roles if isinstance(role, str)]
+    return sorted({permission for permissions in mapped for permission in permissions})
+
+
 def _failure(request: Request, setup: bool = False) -> RedirectResponse:
     route = "setup_get" if setup else "login_get"
     return RedirectResponse(f"{request.url_for(route).path}?sso_error=1", status_code=303)
@@ -273,6 +286,10 @@ async def sso_callback(request: Request) -> RedirectResponse:
             raise SSOError("Invalid authorization response")
         claims = await _exchange_code(settings, code, flow["verifier"], flow["nonce"])
         user = await _sso_user(settings, claims, setup)
+        # The identity provider owns permissions, so roles removed there are revoked at the next sign-in.
+        if settings.role_permissions and (permissions := _role_permissions(settings, claims)) != user.permissions:
+            user.permissions = permissions
+            await UserManager.save_user(user, ["permissions"])
         if not user.enabled:
             raise SSOError("The linked user is disabled")
     except (BadData, httpx2.HTTPError, OAuthError, JoseError, IntegrityError, ValueError, SSOError) as exc:
