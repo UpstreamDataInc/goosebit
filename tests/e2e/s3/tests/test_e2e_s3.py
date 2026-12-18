@@ -315,15 +315,17 @@ def _s3_client() -> Any:
 
 
 @pytest.mark.parametrize(
-    "label, size",
+    "label, size, start",
     [
-        ("empty", 0),  # zero-byte object -> 416 InvalidRange -> empty stream
-        ("sub_range", 64 * 1024),  # smaller than one range -> single GetObject
-        ("multi_range", 2_500_000),  # larger than RANGE_REQUEST_SIZE -> offset-continuation loop
+        ("empty", 0, 0),  # zero-byte object -> 416 InvalidRange -> empty stream
+        ("sub_range", 64 * 1024, 0),  # smaller than one range -> single GetObject
+        ("multi_range", 2_500_000, 0),  # larger than RANGE_REQUEST_SIZE -> offset-continuation loop
+        ("resume_in_first_range", 2_500_000, 12345),  # resumed download -> tail only
+        ("resume_past_first_range", 2_500_000, RANGE_REQUEST_SIZE + 12345),  # earlier ranges are not fetched
     ],
 )
-async def test_e2e_s3_stream_reassembles_ranges(ensure_services_ready: bool, label: str, size: int) -> None:
-    """Ranged streaming reassembles bytes identically to the source, across object sizes."""
+async def test_e2e_s3_stream_reassembles_ranges(ensure_services_ready: bool, label: str, size: int, start: int) -> None:
+    """Ranged streaming reassembles bytes identically to the source, across object sizes and start offsets."""
     source = os.urandom(size)
     key = f"e2e-stream/{label}.bin"
     _s3_client().put_object(Bucket=S3_BUCKET, Key=key, Body=source)
@@ -337,12 +339,12 @@ async def test_e2e_s3_stream_reassembles_ranges(ensure_services_ready: bool, lab
     uri = f"s3://{S3_BUCKET}/{key}"
 
     with patch.object(backend.s3_client, "get_object", wraps=backend.s3_client.get_object) as spy:
-        streamed = b"".join([chunk async for chunk in backend.get_file_stream(uri)])
+        streamed = b"".join([chunk async for chunk in backend.get_file_stream(uri, start)])
 
-    assert streamed == source, f"{label}: streamed {len(streamed)} bytes != source {len(source)} bytes"
+    assert streamed == source[start:], f"{label}: streamed {len(streamed)} bytes != source {len(source[start:])} bytes"
 
-    # one GetObject per range (empty object still costs the single 416 probe)
-    expected_calls = 1 if size == 0 else math.ceil(size / RANGE_REQUEST_SIZE)
+    # one GetObject per range from start (empty object still costs the single 416 probe)
+    expected_calls = 1 if size == 0 else math.ceil((size - start) / RANGE_REQUEST_SIZE)
     assert (
         spy.call_count == expected_calls
     ), f"{label}: expected {expected_calls} ranged GetObject call(s), got {spy.call_count}"

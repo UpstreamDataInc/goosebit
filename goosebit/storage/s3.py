@@ -56,11 +56,11 @@ class S3StorageBackend(StorageProtocol):
         except ClientError as e:
             raise ValueError(f"S3 upload failed: {e}")
 
-    async def get_file_stream(self, uri: str) -> AsyncIterable[bytes]:  # type: ignore[override]
+    async def get_file_stream(self, uri: str, start: int = 0) -> AsyncIterable[bytes]:  # type: ignore[override]
         key = self._extract_key_from_uri(uri)
         loop = asyncio.get_running_loop()
 
-        offset = 0
+        offset = start
         total_size: int | None = None
         etag: str | None = None
 
@@ -88,8 +88,11 @@ class S3StorageBackend(StorageProtocol):
                             content_range = response.get("ContentRange")
                             if content_range and content_range.rsplit("/", 1)[1] != "*":
                                 total_size = int(content_range.rsplit("/", 1)[1])
-                            else:
+                            elif offset == 0:  # ContentLength is the object size only when reading from byte 0
                                 total_size = response["ContentLength"]
+                            else:
+                                await loop.run_in_executor(None, response["Body"].close)
+                                raise ValueError(f"S3 returned no ContentRange at offset {offset} for {uri}")
                             if etag is not None:
                                 request["IfMatch"] = etag  # pin version across ranges and retries
 

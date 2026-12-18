@@ -45,8 +45,8 @@ class GoosebitStorage:
     async def store_file(self, source_path: Path, dest_path: Path) -> str:
         return await self.backend.store_file(source_path, dest_path)
 
-    async def get_file_stream(self, uri: str) -> AsyncIterable[bytes]:
-        async for chunk in self.backend.get_file_stream(uri):  # type: ignore[attr-defined]
+    async def get_file_stream(self, uri: str, start: int = 0) -> AsyncIterable[bytes]:
+        async for chunk in self.backend.get_file_stream(uri, start):  # type: ignore[attr-defined]
             yield chunk
 
     async def get_download_url(self, uri: str) -> str:
