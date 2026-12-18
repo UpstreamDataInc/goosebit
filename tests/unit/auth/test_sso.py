@@ -30,6 +30,9 @@ ISSUER = "https://identity.example"
 APP_URL = "https://goosebit.example"
 ADMIN = "testing@goosebit.test"
 DEVICE_READ = "goosebit.device.read"
+MEMBER = "member@example.com"
+VIEWER_PERMISSIONS = [DEVICE_READ, "goosebit.software.read"]
+ROLE_PERMISSIONS = {"admin": ["*"], "viewer": VIEWER_PERMISSIONS, "operator": ["goosebit.device.write"]}
 
 
 @pytest.fixture
@@ -95,6 +98,7 @@ def oidc(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> dic
             "email": ADMIN,
             "email_verified": True,
             "permissions": ["*"],
+            "roles": ["admin"],
             **claims.get("overrides", {}),
         }
         token = jwt.encode({"alg": "RS256", "kid": "test-key"}, payload, signing_key)
@@ -496,3 +500,155 @@ async def test_sso_client_migration_requires_opt_in_to_omit_linked_accounts(
     await admin.refresh_from_db()
     assert member.sso_identity == replacement.identity_for_subject("member-subject")
     assert admin.sso_identity == settings.identity_for_subject("admin-subject")
+
+
+def map_roles(roles_claim: str = "roles") -> None:
+    assert config.sso is not None
+    config.sso.default_permissions = []
+    config.sso.roles_claim = roles_claim
+    config.sso.role_permissions = ROLE_PERMISSIONS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("roles_claim", ["roles", "realm_access.roles", "https://goosebit.example/roles"])
+async def test_sso_role_permissions_replace_permissions_at_every_sign_in(
+    test_app: Any, oidc: dict[str, Any], roles_claim: str
+) -> None:
+    map_roles(roles_claim)
+
+    def with_roles(*roles: str) -> dict[str, Any]:
+        nested = roles_claim == "realm_access.roles"
+        return {"email": MEMBER, **({"realm_access": {"roles": roles}} if nested else {roles_claim: roles})}
+
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        oidc["overrides"] = with_roles("viewer", "unmapped")
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        user = await User.get(username=MEMBER)
+        assert user.permissions == VIEWER_PERMISSIONS
+        assert (await client.get("/api/v1/devices")).status_code == 200
+        assert (await client.get("/api/v1/settings/users")).status_code == 403
+
+        # Administrator changes only last until the next sign-in.
+        user.permissions = ["*"]
+        await UserManager.save_user(user, ["permissions"])
+        await client.get("/logout")
+        oidc["overrides"] = with_roles("viewer", "operator")
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        permissions = [DEVICE_READ, "goosebit.device.write", "goosebit.software.read"]
+        assert (await User.get(username=MEMBER)).permissions == permissions
+        assert (await client.get("/api/v1/settings/users")).status_code == 403
+
+        # Roles removed at the identity provider are revoked at the next sign-in.
+        await client.get("/logout")
+        oidc["overrides"] = with_roles("viewer")
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        assert (await User.get(username=MEMBER)).permissions == VIEWER_PERMISSIONS
+        assert await User.all().count() == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("roles", [["unmapped"], "viewer", [{"name": "viewer"}], None])
+async def test_sso_role_permissions_require_a_mapped_role(test_app: Any, oidc: dict[str, Any], roles: Any) -> None:
+    map_roles()
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        # First as a new account, then as an existing account whose roles were removed.
+        for _ in range(2):
+            oidc["overrides"] = {"email": MEMBER, "roles": roles}
+            assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+            assert (await User.get(username=MEMBER)).permissions == []
+            pending = await client.get("/ui")
+            assert pending.status_code == 403 and "<title>Access pending</title>" in pending.text
+            assert (await client.get("/api/v1/devices")).status_code == 403
+
+            # Retry signs in again, so a role granted at the identity provider applies.
+            assert 'href="/sso/login">Retry' in pending.text
+            oidc["overrides"] = {"email": MEMBER, "roles": ["viewer"]}
+            assert (await sign_in(client, oidc, "/sso/login")).headers["location"] == "/ui"
+            assert (await client.get("/api/v1/devices")).status_code == 200
+        assert await User.all().count() == 2
+
+
+@pytest.mark.asyncio
+async def test_sso_role_permissions_apply_to_linked_accounts_unless_disabled(
+    test_app: Any, oidc: dict[str, Any]
+) -> None:
+    map_roles()
+    assert config.sso is not None
+    config.sso.account_links["member-subject"] = ADMIN
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        oidc["overrides"] = {"roles": ["viewer"]}
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        admin = await User.get(username=ADMIN)
+        assert admin.sso_identity and admin.permissions == VIEWER_PERMISSIONS
+        assert (await client.get("/api/v1/settings/users")).status_code == 403
+
+        await client.get("/logout")
+        oidc["overrides"] = {"roles": ["admin"]}
+        assert (await sign_in(client, oidc)).headers["location"] == "/ui"
+        assert "identity provider roles at every sign-in" in (await client.get("/ui/settings")).text
+
+        await UserManager.update_enabled(await User.get(username=ADMIN), False)
+        await client.get("/logout")
+        assert (await sign_in(client, oidc)).headers["location"] == "/login?sso_error=1"
+        assert "session_id" not in client.cookies
+        assert not (await User.get(username=ADMIN)).enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("roles, permissions", [(["admin"], ["*"]), (["viewer"], VIEWER_PERMISSIONS)])
+async def test_sso_role_permissions_apply_to_bootstrap_admin(
+    test_app: Any, oidc: dict[str, Any], monkeypatch: pytest.MonkeyPatch, roles: list[str], permissions: list[str]
+) -> None:
+    await User.all().delete()
+    monkeypatch.setattr(config, "standard_login_enabled", False)
+    map_roles()
+    oidc["overrides"] = {"sub": "admin-subject", "roles": roles}
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url=APP_URL) as client:
+        assert (await sign_in(client, oidc, "/sso/login?setup=true")).headers["location"] == "/ui"
+        assert (await User.get(username="admin")).permissions == permissions
+
+
+@pytest.mark.parametrize(
+    "settings, error",
+    [
+        ({"roles_claim": ""}, "roles_claim"),
+        ({"role_permissions": {"admin": ["*"]}, "default_permissions": [DEVICE_READ]}, "cannot be combined"),
+    ],
+)
+def test_role_permissions_config_rejects_invalid_settings(settings: dict[str, Any], error: str) -> None:
+    with pytest.raises(ValidationError, match=error):
+        SSOSettings.model_validate(
+            {
+                "issuer": ISSUER,
+                "client_id": "goosebit",
+                "client_secret": "test-secret",
+                "redirect_uri": f"{APP_URL}/sso/callback",
+                **settings,
+            }
+        )
+
+
+def test_role_permissions_read_yaml_with_environment_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.upper() == "GOOSEBIT_SSO" or name.upper().startswith("GOOSEBIT_SSO__"):
+            monkeypatch.delenv(name)
+    yaml_config = tmp_path / "goosebit.yaml"
+    yaml_config.write_text(
+        "sso:\n"
+        f"  issuer: {ISSUER}\n"
+        "  client_id: goosebit\n"
+        '  client_secret: "yaml-test-secret"\n'
+        f"  redirect_uri: {APP_URL}/sso/callback\n"
+        "  roles_claim: realm_access.roles\n"
+        "  role_permissions:\n"
+        '    GooseBit-Admin: ["*"]\n'
+    )
+    monkeypatch.setenv("GOOSEBIT_SETTINGS", str(yaml_config))
+    monkeypatch.setenv("GOOSEBIT_SSO__ROLE_PERMISSIONS", '{"Viewer":["goosebit.device.read"]}')
+    sso = GooseBitSettings().sso
+    assert sso is not None and sso.roles_claim == "realm_access.roles"
+    assert sso.role_permissions == {"GooseBit-Admin": ["*"], "Viewer": [DEVICE_READ]}
+
+    monkeypatch.setenv("GOOSEBIT_SSO__ROLE_PERMISSIONS__VIEWER", '["goosebit.device.read"]')
+    with pytest.raises(SettingsError, match="JSON object in GOOSEBIT_SSO__ROLE_PERMISSIONS"):
+        GooseBitSettings()

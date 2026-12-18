@@ -69,10 +69,12 @@ def validate_settings_permissions_with_nav_redirect(
 async def ui_root(request: Request, user: Annotated[User, Depends(redirect_if_unauthenticated)]) -> Response:
     if page := _available_page(user):
         return RedirectResponse(request.url_for(page))
+    # Roles granted at the identity provider only apply after signing in again.
+    role_mapping = user.sso_identity is not None and config.sso is not None and bool(config.sso.role_permissions)
     return templates.TemplateResponse(
         request,
         "access_pending.html.jinja",
-        context={"username": user.username},
+        context={"username": user.username, "retry": "sso_login" if role_mapping else "ui_root"},
         status_code=403,
         headers={"Cache-Control": "no-store"},
     )

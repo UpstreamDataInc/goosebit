@@ -217,6 +217,9 @@
                         </div>
                         <fieldset>
                             <legend class="fs-6">Permissions</legend>
+                            {% if request.scope.config.sso and request.scope.config.sso.role_permissions %}
+                                <p class="form-text">SSO users get the permissions of their identity provider roles at every sign-in.</p>
+                            {% endif %}
                             <div id="edit-user-permissions"></div>
                         </fieldset>
                     </div>
