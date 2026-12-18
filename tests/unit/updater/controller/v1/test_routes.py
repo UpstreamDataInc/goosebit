@@ -1,7 +1,7 @@
 import time
 from datetime import UTC, datetime
-from typing import Any, Dict
-from unittest.mock import patch
+from typing import Any, AsyncIterator, Dict
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -763,3 +763,44 @@ async def test_rollout_counts_only_its_own_timeouts(async_client: AsyncClient, t
     assert rollout_old.paused is False
     await rollout_new.refresh_from_db()
     assert rollout_new.failure_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "range_header, status, content_range, offset",
+    [
+        (None, 200, None, 0),
+        ("bytes=5-", 206, "bytes 5-11/12", 5),
+        ("bytes=0-3", 200, None, 0),  # only the open-ended ranges swupdate resumes with are honoured
+        ("bytes=12-", 416, "bytes */12", None),
+    ],
+)
+async def test_streamed_download_resumes_range(
+    async_client: AsyncClient,
+    test_data: Dict[str, Any],
+    range_header: str | None,
+    status: int,
+    content_range: str | None,
+    offset: int | None,
+) -> None:
+    image = b"swupdate-img"
+    software = test_data["software_release"]
+    software.uri = "s3://bucket/firmware.swu"
+    software.size = len(image)
+    await software.save()
+
+    async def stream(uri: str, start: int = 0) -> AsyncIterator[bytes]:
+        yield image[start:]
+
+    with patch("goosebit.updater.controller.v1.routes.storage") as storage:
+        storage.get_download_url = AsyncMock(side_effect=ValueError)
+        storage.get_file_stream = stream
+        response = await async_client.get(
+            f"/DEFAULT/controller/v1/{test_data['device_assigned'].id}/download",
+            headers={"Range": range_header} if range_header else {},
+        )
+
+    assert response.status_code == status
+    assert response.headers.get("Content-Range") == content_range
+    if offset is not None:
+        assert response.content == image[offset:]

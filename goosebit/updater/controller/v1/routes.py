@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -262,7 +263,7 @@ async def download_artifact_head(_: Request, device: Device = Depends(get_device
 
 
 @router.get("/{dev_id}/download")
-async def download_artifact(_: Request, device: Device = Depends(get_device)) -> Response:
+async def download_artifact(request: Request, device: Device = Depends(get_device)) -> Response:
     handling_type, software = await DeviceManager.get_update(device)
     if software is None:
         raise HTTPException(404)
@@ -279,9 +280,17 @@ async def download_artifact(_: Request, device: Device = Depends(get_device)) ->
         return RedirectResponse(url=url)
     except ValueError:
         # Fallback to streaming if redirect fails.
-        file_stream = storage.get_file_stream(software.uri)
+        headers = {"Content-Disposition": f"attachment; filename={software.path.name}", "Accept-Ranges": "bytes"}
+        # swupdate resumes a stalled download with "Range: bytes=N-"; other ranges get the whole file
+        match = re.fullmatch(r"bytes=(\d+)-", request.headers.get("Range", ""))
+        start = int(match[1]) if match else 0
+        if match:
+            if start >= software.size:
+                raise HTTPException(416, headers={"Content-Range": f"bytes */{software.size}"})
+            headers["Content-Range"] = f"bytes {start}-{software.size - 1}/{software.size}"
         return StreamingResponse(
-            file_stream,
+            storage.get_file_stream(software.uri, start),
+            status_code=206 if match else 200,
             media_type="application/octet-stream",
-            headers={"Content-Disposition": f"attachment; filename={software.path.name}"},
+            headers=headers,
         )
