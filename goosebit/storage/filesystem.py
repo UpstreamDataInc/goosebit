@@ -21,13 +21,16 @@ class FilesystemStorageBackend(StorageProtocol):
         final_dest_path_resolved = await final_dest_path.resolve()
         return final_dest_path_resolved.as_uri()
 
-    async def get_file_stream(self, uri: str) -> AsyncIterable[bytes]:  # type: ignore[override]
+    async def get_file_stream(self, uri: str, start: int = 0) -> AsyncIterable[bytes]:  # type: ignore[override]
         parsed = urlparse(uri)
 
         if parsed.scheme in ("http", "https"):
             async with httpx2.AsyncClient() as client:
-                async with client.stream("GET", uri) as response:
+                headers = {"Range": f"bytes={start}-"} if start else None
+                async with client.stream("GET", uri, headers=headers) as response:
                     response.raise_for_status()
+                    if start and response.status_code != 206:
+                        raise ValueError(f"Server ignored the range request for {uri}")
                     async for chunk in response.aiter_bytes(8192):
                         yield chunk
 
@@ -37,6 +40,7 @@ class FilesystemStorageBackend(StorageProtocol):
                 raise FileNotFoundError(f"File not found: {file_path}")
 
             async with await open_file(file_path, "rb") as f:
+                await f.seek(start)
                 while True:
                     chunk = await f.read(8192)
                     if not chunk:
