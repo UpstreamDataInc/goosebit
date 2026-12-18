@@ -58,6 +58,7 @@ GOOSEBIT_DEVICE_AUTH='{"enable": true}'
 #### Single sign-on
 
 For a walkthrough from Google Cloud setup through the first sign-in, see [Set up Google SSO](https://upstreamdatainc.github.io/goosebit/google-sso/).
+To manage permissions with Keycloak roles, see [Set up Keycloak SSO](https://upstreamdatainc.github.io/goosebit/keycloak-sso/).
 
 GooseBit supports one OpenID Connect provider per installation. For Google, create a **Web application** OAuth
 client and register the exact HTTPS redirect URI used below. Apply database migrations before enabling SSO.
@@ -88,6 +89,14 @@ provider uses a supported algorithm other than the default `RS256`, or set `scop
 - **Permissions.** A new SSO user receives `sso.default_permissions` on first sign-in. The default is an
   empty list. Administrators can change permissions and disable users in **Settings → Users**. GooseBit
   uses its stored permissions for authorization.
+- **Role mapping.** To manage permissions in your identity provider, map its roles to gooseBit permissions in
+  `sso.role_permissions` and set `sso.roles_claim` to the ID token claim that lists the roles. The default is
+  `roles`. A dotted path such as `realm_access.roles` reads a nested claim. Every SSO sign-in then replaces the
+  user's permissions with those of their mapped roles, including linked accounts and the first admin. A user
+  without a mapped role gets no permissions and sees the **Access pending** page. Role changes apply at the next
+  sign-in, and changes in **Settings → Users** last only until then. Disabled users stay disabled. Leave
+  `sso.default_permissions` empty when using role mapping. To set the mapping through the environment, use a JSON
+  object in `GOOSEBIT_SSO__ROLE_PERMISSIONS`.
 - **Existing accounts.** Enable `sso.link_accounts_by_email` if you trust your identity provider to verify
   email ownership. On first SSO sign-in, a verified email that exactly matches an existing gooseBit username
   links to that account and keeps its permissions and status. Explicit subject-to-username mappings in

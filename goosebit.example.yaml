@@ -112,6 +112,12 @@ poll_time: 00:01:00
 #  google:
 #    # Optional. Require this domain in Google's signed ID token.
 #    workspace_domain: example.com
+#  # Optional, for providers that list roles in the ID token, such as Keycloak. Instead of default_permissions,
+#  # every sign-in sets the user's permissions from their roles. Users without a mapped role get no access.
+#  roles_claim: realm_access.roles
+#  role_permissions:
+#    goosebit-admin: ["*"]
+#    goosebit-viewer: ["goosebit.device.read", "goosebit.software.read", "goosebit.rollout.read"]
 
 # Regular expression to extract board name and revision from RAUC compatible string.
 # HW revision support is disabled by default when using RAUC.
