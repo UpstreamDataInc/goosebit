@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, Security
 from tortoise.transactions import in_transaction
 
 from goosebit.api.responses import StatusResponse
+from goosebit.audit import api_key_target, audit, audit_many, audit_update
 from goosebit.auth import can_grant_permissions, validate_user_permissions
 from goosebit.auth.api_keys import create_api_key
 from goosebit.auth.permissions import SETTINGS_API_KEYS_PERMISSIONS
@@ -46,9 +47,13 @@ async def settings_api_keys_get() -> list[APIKeySummary]:
 
 @router.put("", status_code=201, dependencies=[write_access])
 async def settings_api_keys_put(
-    config: Annotated[APIKeyCreate, Depends(validate_create)], response: Response
+    config: Annotated[APIKeyCreate, Depends(validate_create)], response: Response, principal: Principal
 ) -> APIKeyCreated:
     key, secret = await create_api_key(config.name, config.permissions, config.enabled)
+    detail = ", ".join(config.permissions)
+    if not config.enabled:
+        detail = f"{detail} (disabled)".lstrip()
+    await audit(principal, "api_key.create", api_key_target(key), detail)
     response.headers["Cache-Control"] = "no-store"
     return APIKeyCreated(**APIKeySummary.model_validate(key).model_dump(), key=secret)
 
@@ -56,15 +61,18 @@ async def settings_api_keys_put(
 @router.patch("", dependencies=[write_access])
 async def settings_api_keys_bulk_patch(config: APIKeysPatch, principal: Principal) -> StatusResponse:
     async with in_transaction():
-        await get_manageable_keys(config.ids, principal)
+        keys = await get_manageable_keys(config.ids, principal)
         await APIKey.filter(id__in=config.ids).update(enabled=config.enabled)
+        action = "api_key.enable" if config.enabled else "api_key.disable"
+        await audit_many(principal, action, [api_key_target(key) for key in keys if key.enabled != config.enabled])
     return StatusResponse(success=True)
 
 
 async def delete_keys(ids: list[int], principal: User | APIKey) -> StatusResponse:
     async with in_transaction():
-        await get_manageable_keys(ids, principal)
+        keys = await get_manageable_keys(ids, principal)
         await APIKey.filter(id__in=ids).delete()
+        await audit_many(principal, "api_key.delete", [api_key_target(key) for key in keys])
     return StatusResponse(success=True)
 
 
@@ -82,8 +90,10 @@ async def settings_api_keys_patch(
         [key] = await get_manageable_keys([key_id], principal)
         check_expected_permissions(key.permissions, config.expected_permissions)
         if updates:
+            old = {field: getattr(key, field) for field in updates}
             key.update_from_dict(updates)
             await key.save(update_fields=list(updates))
+            await audit_update(principal, "api_key", api_key_target(key), old, updates)
         return APIKeySummary.model_validate(key)
 
 

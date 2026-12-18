@@ -18,10 +18,13 @@ from goosebit.schema.software import mask_url_password
 logger = logging.getLogger(__name__)
 
 
+def api_key_target(key: APIKey) -> str:
+    return f"#{key.id} {key.name}"  # key names are not unique
+
+
 def _actor(by: User | APIKey) -> dict[str, str]:
     if isinstance(by, APIKey):
-        # key names are not unique
-        return {"source": "api_key", "actor": f"#{by.id} {by.name}"[:255]}
+        return {"source": "api_key", "actor": api_key_target(by)[:255]}
     return {"source": "user", "actor": by.username}
 
 
@@ -66,6 +69,24 @@ async def device_config_events(device: Device, before: tuple[UpdateStateEnum, in
 
 async def audit_many(by: User | APIKey, action: str, targets: list[str]) -> None:
     await AuditLog.bulk_create([AuditLog(**_actor(by), action=action, target=t[:255]) for t in targets])
+
+
+async def audit_update(by: User | APIKey, kind: str, target: str, old: dict[str, Any], new: dict[str, Any]) -> None:
+    """Log each field of a user or API key that `new` changed from `old`."""
+    for field, value in new.items():
+        if old[field] == value:
+            continue
+        if field == "enabled":
+            await audit(by, f"{kind}.enable" if value else f"{kind}.disable", target)
+        elif field == "permissions":
+            await audit(by, f"{kind}.permissions", target, change(", ".join(old[field]), ", ".join(value)))
+        else:
+            await audit(by, f"{kind}.{field}", target, change(old[field], value))
+
+
+async def sso_event(user: User, action: str, detail: str | None = None) -> None:
+    """Log what a sign-in through SSO did to the account."""
+    await AuditLog.create(source="sso", actor=user.username, action=action, target=user.username, detail=detail)
 
 
 async def audit_software(by: User | APIKey, action: str, software: Software) -> None:

@@ -16,7 +16,7 @@ from pydantic import SecretStr, ValidationError
 from pydantic_settings import SettingsError
 
 from goosebit.auth.migrate_sso_client import migrate_sso_client
-from goosebit.db.models import User
+from goosebit.db.models import AuditLog, User
 from goosebit.settings import config
 from goosebit.settings.schema import (
     GOOGLE_OIDC_ISSUER,
@@ -241,6 +241,8 @@ async def test_sso_provisions_local_permissions_without_linking_by_email(test_ap
         assert (await client.get("/api/v1/software")).status_code == 200
         assert (await client.get("/api/v1/devices")).status_code == 403
         assert await User.all().count() == 2
+        log = [(e.source, e.actor, e.action, e.target, e.detail) for e in await AuditLog.all()]
+        assert log == [("sso", user.username, "user.create", user.username, DEVICE_READ)]
 
         await UserManager.update_enabled(user, False)
         await client.get("/logout")
@@ -272,6 +274,8 @@ async def test_sso_only_links_existing_admin_and_keeps_api_keys(
         assert (await sign_in(client, oidc, login.headers["location"])).headers["location"] == "/ui"
         admin = await User.get(username=ADMIN)
         assert admin.permissions == ["*"] and admin.hashed_pwd and admin.sso_identity
+        log = [(e.source, e.actor, e.action, e.target) for e in await AuditLog.all()]
+        assert log == [("sso", ADMIN, "user.sso_link", ADMIN)]
         assert await User.all().count() == 1
         settings = await client.get("/ui/settings")
         assert 'id="create-user-modal"' not in settings.text
