@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Security
 from tortoise.transactions import in_transaction
 
 from goosebit.api.responses import StatusResponse
-from goosebit.audit import audit, audit_many, change
+from goosebit.audit import audit, audit_many, audit_update
 from goosebit.auth import can_grant_permissions, validate_user_permissions
 from goosebit.auth.permissions import SETTINGS_USERS_PERMISSIONS
 from goosebit.db.models import APIKey, User
@@ -106,14 +106,10 @@ async def update_user(username: str, config: UserPatchRequest, principal: User |
         [user] = await get_manageable_users([username], principal)
         check_expected_permissions(user.permissions, config.expected_permissions)
         if updates:
-            old_enabled, old_permissions = user.enabled, user.permissions
+            old = {field: getattr(user, field) for field in updates}
             user.update_from_dict(updates)
             await user.save(update_fields=list(updates))
-            if user.enabled != old_enabled:
-                await audit(principal, "user.enable" if user.enabled else "user.disable", username)
-            if user.permissions != old_permissions:
-                detail = change(", ".join(old_permissions), ", ".join(user.permissions))
-                await audit(principal, "user.permissions", username, detail)
+            await audit_update(principal, "user", username, old, updates)
     if updates:
         await UserManager.invalidate_user(username)
     return UserSchema.model_validate(user)

@@ -19,6 +19,7 @@ from joserfc.jwk import KeySet
 from tortoise.exceptions import IntegrityError
 
 from goosebit.api.telemetry.metrics import users_count
+from goosebit.audit import sso_event
 from goosebit.auth import create_token, set_session_cookie
 from goosebit.db.models import User
 from goosebit.settings import config
@@ -177,6 +178,7 @@ async def _sso_user(settings: SSOSettings, claims: dict[str, Any], setup: bool) 
             if linked is None:
                 raise SSOError("Account link does not match an available user")
             await UserManager.invalidate_user(link_username)
+            await sso_event(linked, "user.sso_link")
             return linked
 
         preferred = email if email_verified else claims.get("preferred_username")
@@ -201,6 +203,7 @@ async def _sso_user(settings: SSOSettings, claims: dict[str, Any], setup: bool) 
         raise SSOError("Unable to allocate an account for the SSO identity")
     if created:
         users_count.set(await User.all().count())
+        await sso_event(user, "user.create", ", ".join(user.permissions))
     return user
 
 

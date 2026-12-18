@@ -219,7 +219,7 @@ class APIKey(Model):  # type: ignore[misc]
 class AuditLog(Model):  # type: ignore[misc]
     id = fields.IntField(primary_key=True)
     created_at = fields.DatetimeField(auto_now_add=True, db_index=True)
-    source = fields.CharField(max_length=8)  # "user", "api_key" or "device"
+    source = fields.CharField(max_length=8)  # "user", "api_key", "sso" or "device"
     # plain strings, not foreign keys: the history outlives the user, device or rollout
     actor = fields.CharField(max_length=255)
     action = fields.CharField(max_length=64)

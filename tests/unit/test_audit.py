@@ -222,6 +222,33 @@ async def test_users(async_client: AsyncClient, test_data: dict[str, Any]) -> No
 
 
 @pytest.mark.asyncio
+async def test_api_keys(async_client: AsyncClient, test_data: dict[str, Any]) -> None:
+    url = "/api/v1/settings/api-keys"
+
+    created = await async_client.put(url, json={"name": "bot", "permissions": ["goosebit.device.read"]})
+    key_id, secret = created.json()["id"], created.json()["key"]
+    await async_client.put(url, json={"name": "off", "permissions": [], "enabled": False})
+    for _ in range(2):
+        patch = {"name": "release bot", "permissions": ["goosebit.software.read"], "enabled": False}
+        await async_client.patch(f"{url}/{key_id}", json=patch)
+    for enabled in (True, True):
+        await async_client.patch(url, json={"ids": [key_id], "enabled": enabled})
+    await async_client.request("DELETE", url, json={"ids": [key_id]})
+
+    key = f"#{key_id} release bot"
+    assert await entries() == [
+        ("api_key.create", f"#{key_id} bot", "goosebit.device.read"),
+        ("api_key.create", f"#{key_id + 1} off", "(disabled)"),
+        ("api_key.name", key, "bot → release bot"),
+        ("api_key.permissions", key, "goosebit.device.read → goosebit.software.read"),
+        ("api_key.disable", key, None),
+        ("api_key.enable", key, None),
+        ("api_key.delete", key, None),
+    ]
+    assert secret not in str(await entries())
+
+
+@pytest.mark.asyncio
 async def test_list_and_filter(async_client: AsyncClient, test_data: dict[str, Any]) -> None:
     old = await AuditLog.create(source="user", actor="alice", action="device.feed", target="device1", detail="a → b")
     await AuditLog.filter(id=old.id).update(created_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
